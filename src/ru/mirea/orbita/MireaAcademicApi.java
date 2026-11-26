@@ -39,10 +39,46 @@ final class MireaAcademicApi {
     }
     record Field(int number, Object value) {}
 
+    private static final long VISITING_LOGS_TTL_MS = 180_000L;
+    private record CachedVisitingLogs(VisitingLogs logs, long expiresAt) {}
+    private static final java.util.Map<String, CachedVisitingLogs> VISITING_LOGS_CACHE = new java.util.LinkedHashMap<>(4, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, CachedVisitingLogs> eldest) {
+            return size() > 4;
+        }
+    };
+    private static final java.util.concurrent.ExecutorService JOURNAL_POOL = java.util.concurrent.Executors.newFixedThreadPool(4, runnable -> {
+        Thread thread = new Thread(runnable, "orbita-journal");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private final String cookie;
 
     MireaAcademicApi(String cookie) {
         this.cookie = cookie;
+    }
+
+    private VisitingLogs cachedVisitingLogs() throws IOException {
+        long now = System.currentTimeMillis();
+        synchronized (VISITING_LOGS_CACHE) {
+            var cached = VISITING_LOGS_CACHE.get(cookie);
+            if (cached != null && cached.expiresAt() > now) return cached.logs();
+        }
+        byte[] response = request("rtu_tc.attendance.api.VisitingLogService/GetAvailableVisitingLogsOfStudent", new byte[0]);
+        var data = fields(response);
+        VisitingLogs logs = visitingLogs(data);
+        if (logs.ids().isEmpty()) {
+            for (var wrapped : safeMessages(data, 1)) {
+                var candidate = visitingLogs(wrapped);
+                if (!candidate.ids().isEmpty()) { logs = candidate; break; }
+            }
+        }
+        if (!logs.student().isEmpty()) {
+            synchronized (VISITING_LOGS_CACHE) {
+                VISITING_LOGS_CACHE.put(cookie, new CachedVisitingLogs(logs, now + VISITING_LOGS_TTL_MS));
+            }
+        }
+        return logs;
     }
 
     void verifySession() throws IOException {
@@ -66,12 +102,22 @@ final class MireaAcademicApi {
     }
 
     List<Course> grades() throws IOException {
-        byte[] journals = request("rtu_tc.attendance.api.VisitingLogService/GetAvailableVisitingLogsOfStudent", new byte[0]);
-        String student = studentId(fields(journals));
+        String student;
+        try {
+            student = cachedVisitingLogs().student();
+        } catch (SignInRequired error) {
+            throw error;
+        } catch (IOException error) {
+            student = "";
+        }
         if (student.isEmpty()) {
-            for (var wrapped : messages(fields(journals), 1)) {
-                student = studentId(wrapped);
-                if (!student.isEmpty()) break;
+            byte[] journals = request("rtu_tc.attendance.api.VisitingLogService/GetAvailableVisitingLogsOfStudent", new byte[0]);
+            student = studentId(fields(journals));
+            if (student.isEmpty()) {
+                for (var wrapped : messages(fields(journals), 1)) {
+                    student = studentId(wrapped);
+                    if (!student.isEmpty()) break;
+                }
             }
         }
         if (student.isEmpty()) throw new IOException("В МИРЭА не найдена запись студента");
@@ -278,22 +324,12 @@ final class MireaAcademicApi {
 
     AttendanceView attendance(String discipline) throws IOException {
         if (discipline == null || !discipline.matches(UUID)) throw new AttendanceFailure("discipline", 0, "input");
-        byte[] response;
-        try { response = request("rtu_tc.attendance.api.VisitingLogService/GetAvailableVisitingLogsOfStudent", new byte[0]); }
-        catch (SignInRequired error) { throw error; }
-        catch (IOException error) { throw new AttendanceFailure("network", 0, "journal-list"); }
         VisitingLogs logs;
         try {
-            var data = fields(response);
-            logs = visitingLogs(data);
-            if (logs.ids().isEmpty()) {
-                for (var wrapped : safeMessages(data, 1)) {
-                    var candidate = visitingLogs(wrapped);
-                    if (!candidate.ids().isEmpty()) { logs = candidate; break; }
-                }
-            }
-        } catch (IOException error) {
-            throw new AttendanceFailure("format", 0, "journal-list");
+            logs = cachedVisitingLogs();
+        } catch (SignInRequired error) { throw error; }
+        catch (IOException error) {
+            throw new AttendanceFailure(error.getMessage() != null && error.getMessage().startsWith("Не") ? "format" : "network", 0, "journal-list");
         }
         if (logs.student().isEmpty() || logs.ids().isEmpty()) throw new AttendanceFailure("journals", 0, "journal-list");
         String student = logs.student();
@@ -301,25 +337,63 @@ final class MireaAcademicApi {
         Attendance details = null;
         String error = "";
         try {
-            details = collectAttendance(ids, journal -> request(
-                "rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesOfDisciplineInVisitingLog",
-                attendanceQuery(student, discipline, journal)));
+            if (ids.size() <= 1) {
+                details = collectAttendance(ids, journal -> request(
+                    "rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesOfDisciplineInVisitingLog",
+                    attendanceQuery(student, discipline, journal)));
+            } else {
+                var futures = new HashMap<String, java.util.concurrent.Future<byte[]>>();
+                for (String journal : ids) {
+                    futures.put(journal, JOURNAL_POOL.submit(() -> request(
+                        "rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesOfDisciplineInVisitingLog",
+                        attendanceQuery(student, discipline, journal))));
+                }
+                details = collectAttendance(ids, journal -> unwrapJournalFuture(futures.get(journal)));
+            }
         } catch (AttendanceFailure failure) {
             error = failure.code;
         }
         var summaries = new ArrayList<AttendanceSummary>();
         if (details == null || details.total() == 0) {
-            for (String journal : ids) {
-                try {
-                    var payload = request("rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesPrimaryInfoOfDiscipline",
-                        attendanceQuery(student, discipline, journal));
-                    var summary = attendanceSummary(fields(payload));
-                    if (summary != null) summaries.add(summary);
-                } catch (SignInRequired failure) { throw failure; }
-                catch (IOException ignored) {}
+            if (ids.size() <= 1) {
+                for (String journal : ids) {
+                    try {
+                        var payload = request("rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesPrimaryInfoOfDiscipline",
+                            attendanceQuery(student, discipline, journal));
+                        var summary = attendanceSummary(fields(payload));
+                        if (summary != null) summaries.add(summary);
+                    } catch (SignInRequired failure) { throw failure; }
+                    catch (IOException ignored) {}
+                }
+            } else {
+                var futures = new ArrayList<java.util.concurrent.Future<byte[]>>(ids.size());
+                for (String journal : ids) {
+                    futures.add(JOURNAL_POOL.submit(() -> request(
+                        "rtu_tc.attendance.api.AttendanceService/GetStudentAttendancesPrimaryInfoOfDiscipline",
+                        attendanceQuery(student, discipline, journal))));
+                }
+                for (var future : futures) {
+                    try {
+                        var summary = attendanceSummary(fields(unwrapJournalFuture(future)));
+                        if (summary != null) summaries.add(summary);
+                    } catch (SignInRequired failure) { throw failure; }
+                    catch (IOException ignored) {}
+                }
             }
         }
         return new AttendanceView(details, summaries, ids.size(), error);
+    }
+
+    private static byte[] unwrapJournalFuture(java.util.concurrent.Future<byte[]> future) throws IOException {
+        try {
+            return future.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException(interrupted);
+        } catch (java.util.concurrent.ExecutionException execution) {
+            if (execution.getCause() instanceof IOException io) throw io;
+            throw new IOException(execution.getCause());
+        }
     }
 
     private static byte[] attendanceQuery(String student, String discipline, String journal) throws IOException {
@@ -341,6 +415,20 @@ final class MireaAcademicApi {
     }
 
     private static AttendanceSummary readAttendanceSummary(List<Field> data) {
+        var detailed = safeMessage(data, 3);
+        if (!detailed.isEmpty()) {
+            int accounted = intField(detailed, 1);
+            int present = intField(detailed, 2);
+            int excused = intField(detailed, 3);
+            int total = intField(detailed, 4);
+            if (accounted >= 0 && present >= 0 && excused >= 0 && total >= 0) {
+                int denominator = Math.max(total, accounted);
+                int absent = Math.max(0, accounted - present - excused);
+                if (present + excused + absent > 0 && denominator > 0) {
+                    return new AttendanceSummary(present, absent, excused, denominator);
+                }
+            }
+        }
         var stats = safeMessage(data, 2);
         int[] counts = {0, 0, 0, 0, 0};
         for (var field : stats) {
@@ -353,6 +441,16 @@ final class MireaAcademicApi {
         int marked = counts[2] + counts[3] + counts[4];
         if (marked == 0 || marked > counts[1]) return null;
         return new AttendanceSummary(counts[2], counts[4], counts[3], counts[1]);
+    }
+
+    private static int intField(List<Field> data, int number) {
+        for (var field : data) {
+            if (field.number() == number && field.value() instanceof Long value) {
+                if (value < 0 || value > 100000) return -1;
+                return value.intValue();
+            }
+        }
+        return 0;
     }
 
     private static VisitingLogs visitingLogs(List<Field> data) throws IOException {
@@ -421,13 +519,18 @@ final class MireaAcademicApi {
         return entries;
     }
 
-    // Field 1 contains attendance rows. Some responses wrap the same message in field 1.
+    // Field 1 contains legacy attendance rows; current Pulse responses (lM) use field 4 (groupedAttendancesInfo).
     private static boolean readAttendanceRows(List<Field> response, List<AttendanceEntry> result, int depth) {
         if (response.isEmpty() || depth > 2) return false;
+        long now = java.time.Instant.now().getEpochSecond();
+        var grouped = safeMessages(response, 4);
+        boolean hasModernFields = !grouped.isEmpty() || response.stream().anyMatch(f -> f.number() == 2 || f.number() == 3 || f.number() == 4);
         var rows = safeMessages(response, 1);
+        if (rows.isEmpty() && hasModernFields) {
+            return readGroupedAttendanceRows(grouped, result, now);
+        }
         if (rows.isEmpty()) return false;
         boolean complete = rows.size() == response.stream().filter(field -> field.number() == 1).count();
-        long now = java.time.Instant.now().getEpochSecond();
         for (var row : rows) {
             var lesson = safeMessage(row, 2);
             Double seconds = number(safeMessage(lesson, 2), 1);
@@ -452,6 +555,37 @@ final class MireaAcademicApi {
         return complete;
     }
 
+    private static boolean readGroupedAttendanceRows(List<List<Field>> grouped, List<AttendanceEntry> result, long now) {
+        boolean complete = true;
+        for (var group : grouped) {
+            for (var item : safeMessages(group, 2)) {
+                var lesson = safeMessage(item, 2);
+                Double seconds = number(safeMessage(lesson, 2), 1);
+                if (seconds == null || seconds < 1_500_000_000L || seconds > 4_102_444_800L) {
+                    complete = false;
+                    continue;
+                }
+                var attendance = safeMessage(item, 1);
+                if (attendance.isEmpty()) continue;
+                int status = attendanceTypeStatus(safeMessage(attendance, 7));
+                if (seconds > now + 120) continue;
+                String lessonId = string(lesson, 1);
+                result.add(new AttendanceEntry(seconds.longValue(), status, lessonId.matches(UUID) ? lessonId : "", lessonSubgroup(lesson), lessonTeacher(lesson)));
+            }
+        }
+        return complete;
+    }
+
+    private static int attendanceTypeStatus(List<Field> attendanceType) {
+        if (attendanceType.isEmpty()) return 0;
+        return switch (attendanceType.get(0).number()) {
+            case 1 -> 1;
+            case 2 -> 3;
+            case 3 -> 2;
+            default -> 0;
+        };
+    }
+
     private static String lessonTeacher(List<Field> lesson) {
         var teacher = safeMessage(lesson, 7);
         var names = new ArrayList<String>();
@@ -464,10 +598,32 @@ final class MireaAcademicApi {
     }
 
     private static String lessonSubgroup(List<Field> lesson) {
-        // Pulse lesson field 10 is a subgroup label. Keep only explicit numbered labels.
+        // Pulse lesson field 10 is a subgroup label; _M uses field 9 (subGroups), LU uses field 11 (subGroups).
         var match = java.util.regex.Pattern.compile("(?iu)^(?:(?:подгруппа|п/г)\\s*)?№?\\s*([0-9]{1,2})$")
             .matcher(string(lesson, 10));
-        return match.matches() ? Integer.toString(Integer.parseInt(match.group(1))) : "";
+        if (match.matches()) return Integer.toString(Integer.parseInt(match.group(1)));
+        String fromGrouped = singleSubgroupNumber(lesson, 9);
+        if (!fromGrouped.isEmpty()) return fromGrouped;
+        return singleSubgroupNumber(lesson, 11);
+    }
+
+    private static String singleSubgroupNumber(List<Field> lesson, int fieldNumber) {
+        var numbers = new LinkedHashSet<Integer>();
+        for (var field : lesson) {
+            if (field.number() != fieldNumber) continue;
+            if (field.value() instanceof Long value) {
+                if (value >= 1 && value <= 99) numbers.add(value.intValue());
+            } else if (field.value() instanceof byte[] bytes) {
+                var buffer = ByteBuffer.wrap(bytes);
+                try {
+                    while (buffer.hasRemaining()) {
+                        long v = varint(buffer);
+                        if (v >= 1 && v <= 99) numbers.add((int) v);
+                    }
+                } catch (IOException ignored) {}
+            }
+        }
+        return numbers.size() == 1 ? Integer.toString(numbers.iterator().next()) : "";
     }
 
     private static List<List<Field>> safeMessages(List<Field> data, int field) {
@@ -483,17 +639,72 @@ final class MireaAcademicApi {
         return candidates.isEmpty() ? List.of() : candidates.get(0);
     }
 
-    boolean markAttendance(String token) throws IOException {
-        byte[] response = request("rtu_tc.attendance.api.AttendanceService/SelfApproveAttendanceThroughQRCode", strings(1, java.util.Collections.singletonList(token)));
-        var result = fields(response);
-        Double direct = number(result, 1);
-        if (direct != null) return direct == 1;
-        var wrapped = message(result, 1);
-        Double value = number(wrapped, 1);
-        if (value != null) return value == 1;
-        if (!string(message(result, 2), 1).isEmpty()) return true;
-        if (!wrapped.isEmpty()) return false;
+    record AttendanceApproval(boolean approved, int reason, String lessonId) {}
+
+    static String attendanceToken(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 2048) return null;
+        try {
+            var uri = new java.net.URI(trimmed);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getRawUserInfo() != null) return null;
+            int port = uri.getPort();
+            if (port != -1 && port != 443) return null;
+            String host = uri.getHost();
+            if (host == null) return null;
+            String lowerHost = host.toLowerCase(java.util.Locale.ROOT);
+            if (!"pulse.mirea.ru".equals(lowerHost) && !"attendance-app.mirea.ru".equals(lowerHost)) return null;
+            String path = uri.getRawPath();
+            if (path == null || path.contains("..") || path.contains("\\")) return null;
+            for (int i = 0; i < path.length(); i++) {
+                if (Character.isISOControl(path.charAt(i))) return null;
+            }
+            String query = uri.getRawQuery();
+            if (query == null || query.isEmpty()) return null;
+            String token = null;
+            for (String pair : query.split("&")) {
+                int eq = pair.indexOf('=');
+                String key = eq >= 0 ? pair.substring(0, eq) : pair;
+                String value = eq >= 0 ? pair.substring(eq + 1) : "";
+                if ("participationToken".equals(key) && !value.isEmpty()) return null;
+                if ("token".equals(key) && token == null) {
+                    token = decodeQueryComponent(value).trim();
+                }
+            }
+            return token != null && token.matches("[A-Za-z0-9._~+/=-]{6,256}") ? token : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private static String decodeQueryComponent(String raw) {
+        if (!raw.contains("%")) return raw;
+        return java.net.URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8);
+    }
+
+    static AttendanceApproval parseAttendanceApproval(List<Field> result) throws IOException {
+        for (Field field : result) {
+            if (field.number() == 2 && field.value() instanceof byte[] bytes) {
+                return new AttendanceApproval(true, 0, string(fields(bytes), 1));
+            }
+        }
+        for (Field field : result) {
+            if (field.number() == 1 && field.value() instanceof byte[] bytes) {
+                Double reason = number(fields(bytes), 1);
+                return new AttendanceApproval(false, reason == null ? 0 : reason.intValue(), "");
+            }
+        }
         throw new IOException("МИРЭА не подтвердила отметку");
+    }
+
+    AttendanceApproval approveAttendance(String token) throws IOException {
+        byte[] response = request("rtu_tc.attendance.api.AttendanceService/SelfApproveAttendanceThroughQRCode",
+            strings(1, java.util.Collections.singletonList(token)));
+        return parseAttendanceApproval(fields(response));
+    }
+
+    boolean markAttendance(String token) throws IOException {
+        return approveAttendance(token).approved();
     }
 
     private static String studentId(List<Field> response) throws IOException {
@@ -523,7 +734,7 @@ final class MireaAcademicApi {
             connection.setRequestProperty("Origin", ORIGIN);
             connection.setRequestProperty("Referer", ORIGIN + "/");
             connection.setRequestProperty("pulse-app-type", "pulse-app");
-            connection.setRequestProperty("pulse-app-version", "1.5.9+5157");
+            connection.setRequestProperty("pulse-app-version", "1.10.1+11653");
             connection.setRequestProperty("Cookie", cookie);
             connection.setFixedLengthStreamingMode(payload.length + 5);
             try (var out = new DataOutputStream(connection.getOutputStream())) {

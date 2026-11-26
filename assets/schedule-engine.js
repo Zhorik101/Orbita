@@ -3,19 +3,55 @@ const moscowClock=new Intl.DateTimeFormat('en-GB',{
  hour:'2-digit',minute:'2-digit',hourCycle:'h23'
 });
 function moscowParts(instant){
- const p=Object.fromEntries(moscowClock.formatToParts(instant).map(part=>[part.type,part.value]));
- return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute};
+ const parts=moscowClock.formatToParts(instant);
+ let year='',month='',day='',hour='',minute='';
+ for(const part of parts){
+  if(part.type==='year')year=part.value;
+  else if(part.type==='month')month=part.value;
+  else if(part.type==='day')day=part.value;
+  else if(part.type==='hour')hour=part.value;
+  else if(part.type==='minute')minute=part.value;
+ }
+ return {date:year+'-'+month+'-'+day,time:hour+':'+minute};
 }
 function officialParts(time){
  if(time.zone?.tzid==='UTC'||time.zone?.tzid==='Z')return moscowParts(time.toJSDate());
  return {date:`${time.year}-${String(time.month).padStart(2,'0')}-${String(time.day).padStart(2,'0')}`,time:`${String(time.hour).padStart(2,'0')}:${String(time.minute).padStart(2,'0')}`};
 }
 function officialLessonType(raw){const value=String(raw||'').trim().toLowerCase().replaceAll('ё','е');if(/экзам|^экз$|^э$/.test(value))return 'Экзамен';if(/зачет|^зач$|^з$|^зд$|^дз$/.test(value))return 'Зачёт';if(/консульт|^конс$|^кт$/.test(value))return 'Консультация';if(/лек|^лк$/.test(value))return 'Лекция';if(/лаб|^лр$|^лб$/.test(value))return 'Лабораторная работа';if(/прак|^пр$/.test(value))return 'Практическое занятие';return String(raw||'Занятие')}
-function expandOfficialCalendar(text,from,to){
+const parsedOfficialCalendars=new Map();
+function extractOfficialComponentMeta(entry,fallback){
+ const prop=name=>String(entry.getFirstPropertyValue(name)||fallback.getFirstPropertyValue(name)||'');
+ const multi=name=>(entry.getAllProperties(name).length?entry:fallback).getAllProperties(name).map(p=>String(p.getFirstValue())).filter(Boolean).join(', ');
+ const auditorium=entry.getFirstProperty('x-meta-auditorium')||fallback.getFirstProperty('x-meta-auditorium');
+ const rawType=prop('x-meta-full_lesson_type')||prop('x-meta-lesson_type');
+ const type=officialLessonType(rawType);
+ const explicit=prop('x-meta-subgroup')||prop('x-meta-sub-group');
+ const tagged=prop('description').split(/\r?\n/).map(line=>line.trim()).find(line=>/^(?:подгруппа|п\/г)\s*№?\s*\d{1,2}$/i.test(line))||'';
+ const subgroup=String(explicit.match(/^\s*(?:подгруппа\s*)?(\d{1,2})\s*$/i)?.[1]||
+   tagged.match(/(?:^|[\s(,;])(?:подгруппа|п\/г)\s*№?\s*(\d{1,2})(?!\d)/i)?.[1]||'');
+ return {
+  title:prop('x-meta-discipline')||prop('summary')||'Занятие',
+  type,
+  teacher:multi('x-meta-teacher'),
+  groups:multi('x-meta-group'),
+  room:String(auditorium?.getParameter('number')||auditorium?.getFirstValue()||prop('location')||'Не указана'),
+  campus:String(auditorium?.getParameter('campus')||''),
+  color:type==='Лекция'?'violet':type==='Лабораторная работа'?'blue':'green',
+  subgroup
+ };
+}
+function parsedOfficialCalendar(text){
+ const cached=parsedOfficialCalendars.get(text);
+ if(cached){
+  parsedOfficialCalendars.delete(text);
+  parsedOfficialCalendars.set(text,cached);
+  return cached;
+ }
  if(!text.includes('BEGIN:VCALENDAR'))throw new Error('Мирэа вернул ответ без календаря');
  const calendar=new ICAL.Component(ICAL.parse(text));
  for(const zone of calendar.getAllSubcomponents('vtimezone'))ICAL.TimezoneService.register(zone.getFirstPropertyValue('tzid'),new ICAL.Timezone(zone));
- const components=calendar.getAllSubcomponents('vevent'),result={};
+ const components=calendar.getAllSubcomponents('vevent');
  const exceptionsByUid=new Map();
  for(const component of components){
   if(!component.hasProperty('recurrence-id'))continue;
@@ -23,28 +59,34 @@ function expandOfficialCalendar(text,from,to){
   if(!exceptionsByUid.has(uid))exceptionsByUid.set(uid,[]);
   exceptionsByUid.get(uid).push(component);
  }
+ const events=[];
  for(const component of components){
   if(component.hasProperty('recurrence-id'))continue;
   const event=new ICAL.Event(component);if(!event.startDate||event.startDate.isDate)continue;
   for(const exception of (exceptionsByUid.get(event.uid)||[]))event.relateException(exception);
+  events.push({event,component,meta:extractOfficialComponentMeta(component,component),recurring:event.isRecurring()});
+ }
+ parsedOfficialCalendars.set(text,events);
+ if(parsedOfficialCalendars.size>4){
+  const oldest=parsedOfficialCalendars.keys().next().value;
+  if(oldest!==undefined)parsedOfficialCalendars.delete(oldest);
+ }
+ return events;
+}
+function expandOfficialCalendar(text,from,to){
+ const events=parsedOfficialCalendar(text),result={};
+ for(const item of events){
+  const {event,component,meta,recurring}=item;
   const iterator=event.iterator();let start,loops=0;
   while((start=iterator.next())&&++loops<50000){
    const rough=officialParts(start).date;if(rough>to)break;
    const occurrence=event.getOccurrenceDetails(start),entry=occurrence.item.component;
    if(String(entry.getFirstPropertyValue('status')||'').toUpperCase()==='CANCELLED')continue;
    const begin=officialParts(occurrence.startDate),end=officialParts(occurrence.endDate);if(begin.date<from||begin.date>to)continue;
-   const prop=name=>String(entry.getFirstPropertyValue(name)||component.getFirstPropertyValue(name)||'');
-   const multi=name=>(entry.getAllProperties(name).length?entry:component).getAllProperties(name).map(p=>String(p.getFirstValue())).filter(Boolean).join(', ');
-   const auditorium=entry.getFirstProperty('x-meta-auditorium')||component.getFirstProperty('x-meta-auditorium');
-   const rawType=prop('x-meta-full_lesson_type')||prop('x-meta-lesson_type');
-   const type=officialLessonType(rawType);
-   const lesson={uid:event.uid+'@'+start.toString(),date:begin.date,title:prop('x-meta-discipline')||prop('summary')||'Занятие',type,teacher:multi('x-meta-teacher'),groups:multi('x-meta-group'),room:String(auditorium?.getParameter('number')||auditorium?.getFirstValue()||prop('location')||'Не указана'),campus:String(auditorium?.getParameter('campus')||''),start:begin.time,end:end.time,color:type==='Лекция'?'violet':type==='Лабораторная работа'?'blue':'green'};
-   const explicit=prop('x-meta-subgroup')||prop('x-meta-sub-group');
-   const tagged=prop('description').split(/\r?\n/).map(line=>line.trim()).find(line=>/^(?:подгруппа|п\/г)\s*№?\s*\d{1,2}$/i.test(line))||'';
-   lesson.subgroup=String(explicit.match(/^\s*(?:подгруппа\s*)?(\d{1,2})\s*$/i)?.[1]||
-     tagged.match(/(?:^|[\s(,;])(?:подгруппа|п\/г)\s*№?\s*(\d{1,2})(?!\d)/i)?.[1]||'');
+   const info=entry===component?meta:extractOfficialComponentMeta(entry,component);
+   const lesson={uid:event.uid+'@'+start.toString(),date:begin.date,title:info.title,type:info.type,teacher:info.teacher,groups:info.groups,room:info.room,campus:info.campus,start:begin.time,end:end.time,color:info.color,subgroup:info.subgroup};
    (result[begin.date]||=[]).push(lesson);
-   if(!event.isRecurring())break;
+   if(!recurring)break;
   }
  }
  for(const list of Object.values(result))list.sort((a,b)=>a.start.localeCompare(b.start)||a.title.localeCompare(b.title));

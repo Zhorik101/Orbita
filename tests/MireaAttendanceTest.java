@@ -50,7 +50,73 @@ public class MireaAttendanceTest {
         var daily = MireaAcademicApi.parseDailyMarks(MireaAcademicApi.fields(
             message(1, concat(message(3, dailyLesson), message(4, number(2, 1))))));
         check(daily.size() == 1 && daily.get(0).type() == 3 && daily.get(0).start() == START && daily.get(0).subgroup().equals("2") && daily.get(0).teacher().equals("Иванова Анна"));
-        System.out.println("PASS attendance journals, nesting, confirmed empty, parse/network failures and retry");
+        String uuid = "12345678-1234-1234-1234-123456789abc";
+        check(uuid.equals(MireaAcademicApi.attendanceToken("https://pulse.mirea.ru/selfapprove?token=" + uuid)));
+        check(uuid.equals(MireaAcademicApi.attendanceToken("  https://pulse.mirea.ru/lessons/visiting-logs/selfapprove?token=" + uuid + "  ")));
+        check(uuid.equals(MireaAcademicApi.attendanceToken("https://attendance-app.mirea.ru/lessons/visiting-logs/selfapprove/?source=qr&token=" + uuid + "#top")));
+        check("abc_DEF-123456".equals(MireaAcademicApi.attendanceToken("HTTPS://PULSE.MIREA.RU/selfapprove?token=abc_DEF-123456")));
+        check(MireaAcademicApi.attendanceToken("https://pulse.mirea.ru/services/competency_graph/event/scan?participationToken=" + uuid + "&token=" + uuid) == null);
+        check(MireaAcademicApi.attendanceToken("http://pulse.mirea.ru/selfapprove?token=" + uuid) == null);
+        check(MireaAcademicApi.attendanceToken("https://evil.example/selfapprove?token=" + uuid) == null);
+        check(MireaAcademicApi.attendanceToken("https://user@pulse.mirea.ru/selfapprove?token=" + uuid) == null);
+        var approved = MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(
+            message(2, message(1, uuid.getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+        check(approved.approved() && uuid.equals(approved.lessonId()));
+        var approvedEmpty = MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(message(2, EMPTY)));
+        check(approvedEmpty.approved() && approvedEmpty.lessonId().isEmpty());
+        var incorrectToken = MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(
+            message(1, number(1, 1))));
+        check(!incorrectToken.approved() && incorrectToken.reason() == 1);
+        var unknownNotYet = MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(message(1, EMPTY)));
+        check(!unknownNotYet.approved() && unknownNotYet.reason() == 0);
+        var acsDenied = MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(
+            message(1, number(1, 5))));
+        check(!acsDenied.approved() && acsDenied.reason() == 5);
+        try {
+            MireaAcademicApi.parseAttendanceApproval(MireaAcademicApi.fields(EMPTY));
+            throw new AssertionError("Expected IOException for empty approval response");
+        } catch (IOException expected) {}
+
+        // Live Pulse lM (groupedAttendancesInfo) + Gj (detailedAccountedAttendances) schemas
+        byte[] lmLesson1 = concat(
+            message(1, uuid.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+            message(2, number(1, START)),
+            number(9, 2),
+            message(10, message(2, "Практика".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        );
+        byte[] lmLesson2 = concat(
+            message(2, number(1, START + 5400)),
+            message(9, concat(varint(1), varint(2)))
+        );
+        byte[] lmEntryPresent = concat(
+            message(1, message(7, message(2, EMPTY))),
+            message(2, lmLesson1)
+        );
+        byte[] lmEntryAbsent = concat(
+            message(1, message(7, message(1, EMPTY))),
+            message(2, lmLesson2)
+        );
+        byte[] lmEntryExcused = concat(
+            message(1, message(7, message(3, EMPTY))),
+            message(2, message(2, number(1, START + 10800)))
+        );
+        byte[] lmPayload = concat(
+            message(3, number(2, 6)),
+            message(4, concat(message(2, lmEntryPresent), message(2, lmEntryAbsent), message(2, lmEntryExcused)))
+        );
+        var lmAttendance = MireaAcademicApi.collectAttendance(List.of("j1"), id -> lmPayload);
+        check(!lmAttendance.partial() && lmAttendance.total() == 3
+            && lmAttendance.present() == 1 && lmAttendance.absent() == 1 && lmAttendance.excused() == 1);
+        check("2".equals(lmAttendance.entries().stream().filter(e -> e.type() == 3).findFirst().orElseThrow().subgroup()));
+        check("".equals(lmAttendance.entries().stream().filter(e -> e.type() == 1).findFirst().orElseThrow().subgroup()));
+        var lmEmpty = MireaAcademicApi.collectAttendance(List.of("j1"), id -> message(3, number(2, 4)));
+        check(!lmEmpty.partial() && lmEmpty.total() == 0);
+        byte[] gjPayload = message(3, concat(number(1, 5), number(2, 3), number(3, 1), number(4, 12)));
+        var gjSummary = MireaAcademicApi.attendanceSummary(MireaAcademicApi.fields(gjPayload));
+        check(gjSummary != null && gjSummary.present() == 3 && gjSummary.excused() == 1
+            && gjSummary.absent() == 1 && gjSummary.total() == 12);
+
+        System.out.println("PASS attendance journals, nesting, confirmed empty, parse/network failures, QR links and approval decoding");
     }
 
     @FunctionalInterface interface Run { void run() throws IOException; }

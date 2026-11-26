@@ -111,6 +111,7 @@ applyTheme();
 // Android 1.1: durable settings, arbitrary groups, and home-screen widgets.
 function applyWidgetTaskChanges(patch) {
  if (!isOrbitaRecord(patch) || !Array.isArray(patch.tasks) || !(patch.widgetTaskRevision > (state.widgetTaskRevision || 0))) return false;
+ persistOrbita._lastJson=null;
  const since=state.widgetTaskRevision||0;
  const validTasks=patch.tasks.filter(task=>isOrbitaRecord(task)&&typeof task.workId==='string'&&task.workId);
  const byId = new Map(validTasks.map(task => [task.workId, task]));
@@ -149,6 +150,7 @@ function persistOrbita() {
  if(orbitaReadOnly){toast('Сначала нужно восстановить сохранённый профиль.');return false}
  let json;
  try{json=JSON.stringify(state)}catch{toast('Не удалось подготовить данные к сохранению.');return false}
+ if(json===persistOrbita._lastJson)return true;
  const bridge = window.OrbitaAndroid;
  if (bridge) {
   let stored = false;
@@ -165,6 +167,7 @@ function persistOrbita() {
  }
  try { localStorage.setItem('orbita', json); }
  catch { if (!bridge) { toast('Не удалось сохранить данные на устройстве'); return false; } }
+ persistOrbita._lastJson=json;
  return true;
 }
 save = persistOrbita;

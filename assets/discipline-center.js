@@ -84,10 +84,17 @@ function paintDiscipline(){
  $('#discipline-term').textContent=(score?.term||term)?`${score?.term||term} семестр`:'Семестр в расписании не указан';
  const gradesStatus=[courseGradesLoading?'Обновляем баллы…':courseGradeRefreshError?'Не удалось обновить · показаны сохранённые баллы':'',
   score?window.disciplineUpdated(result.updated):''].filter(Boolean).join(' · ');
+ const attendanceSummaryTotals=attendance?.summaries?.length
+  ?attendance.summaries.reduce((acc,row)=>({
+   present:acc.present+(row.present||0),
+   absent:acc.absent+(row.absent||0),
+   excused:acc.excused+(row.excused||0),
+   total:acc.total+(row.total||0)
+  }),{present:0,absent:0,excused:0,total:0}):null;
  const attendanceStatus=attendance?.error==='login'?'Войди в МИРЭА для просмотра отметок'
   :attendance?.error==='format'?'Не удалось разобрать журнал МИРЭА'
   :attendance?.error?'Не удалось загрузить посещаемость'
-  :attendance?.summaries?.length?'Доступна сводка Пульса · по журналам'
+  :attendanceSummaryTotals?`Сводка Пульса: присутствий ${attendanceSummaryTotals.present} · пропусков ${attendanceSummaryTotals.absent}${attendanceSummaryTotals.excused?' · уваж. '+attendanceSummaryTotals.excused:''} · всего ${attendanceSummaryTotals.total}`
   :attendance?attendance.total?`Присутствий: ${attendance.present} · Пропусков: ${attendance.absent} · Всего: ${attendance.total}${attendance.partial?' · часть журналов':''} · Без разбивки по семестрам`:'Отметок пока нет'
   :score?.id&&window.OrbitaAndroid?.loadMireaAttendance?'Загружаем посещаемость…':'Посещаемость недоступна';
  const scheduleStatus=!activeTerm?'Для прошедшего семестра предстоящие пары не показываются.'

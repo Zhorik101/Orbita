@@ -31,6 +31,7 @@ final class ScannerLogicalCamera {
     final int orientation;
     final Size frameSize;
     private final Integer focusMode;
+    private final boolean flashSupported;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CameraDevice device;
     private CameraCaptureSession session;
@@ -40,28 +41,30 @@ final class ScannerLogicalCamera {
     private int generation;
     private long lastFrame;
     private float zoom = 1;
+    private boolean torch;
 
-    private ScannerLogicalCamera(CameraManager manager, String id, Range<Float> range, int orientation, Size size, Integer focusMode) {
+    private ScannerLogicalCamera(CameraManager manager, String id, Range<Float> range, int orientation, Size size, Integer focusMode, boolean flashSupported) {
         this.manager = manager;
         this.id = id;
         this.range = range;
         this.orientation = orientation;
         frameSize = size;
         this.focusMode = focusMode;
+        this.flashSupported = flashSupported;
     }
 
     static ScannerLogicalCamera find(Context context) {
         if (Build.VERSION.SDK_INT < 30) return null;
         var manager = context.getSystemService(CameraManager.class);
         try {
+            ScannerLogicalCamera fallback = null;
             for (String id : manager.getCameraIdList()) {
                 var camera = manager.getCameraCharacteristics(id);
-                if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(camera.get(CameraCharacteristics.LENS_FACING))
-                    || camera.getPhysicalCameraIds().size() < 2) continue;
+                if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(camera.get(CameraCharacteristics.LENS_FACING))) continue;
                 var range = camera.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
                 var map = camera.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                 Integer orientation = camera.get(CameraCharacteristics.SENSOR_ORIENTATION);
-                if (range == null || map == null || orientation == null || (range.getLower() >= 1 && range.getUpper() < 2)) continue;
+                if (range == null || map == null || orientation == null) continue;
                 Size[] displaySizes = map.getOutputSizes(SurfaceTexture.class);
                 Size[] yuvSizes = map.getOutputSizes(ImageFormat.YUV_420_888);
                 if (displaySizes == null || yuvSizes == null) continue;
@@ -73,11 +76,22 @@ final class ScannerLogicalCamera {
                     if (size == null || candidate.getWidth() * candidate.getHeight()
                         > size.getWidth() * size.getHeight()) size = candidate;
                 }
-                if (size != null) return new ScannerLogicalCamera(manager, id, range, orientation, size,
-                    continuousFocusMode(camera.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)));
+                if (size == null) continue;
+                boolean flash = Boolean.TRUE.equals(camera.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
+                var candidateCamera = new ScannerLogicalCamera(manager, id, range, orientation, size,
+                    continuousFocusMode(camera.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)), flash);
+                boolean multiZoom = camera.getPhysicalCameraIds().size() >= 2
+                    && (range.getLower() < 1 || range.getUpper() >= 2);
+                if (multiZoom) return candidateCamera;
+                if (fallback == null) fallback = candidateCamera;
             }
+            return fallback;
         } catch (Exception ignored) {}
         return null;
+    }
+
+    boolean hasSwitchableZoom() {
+        return range.getLower() < 0.95f || range.getUpper() >= 2;
     }
 
     private static Integer continuousFocusMode(int[] modes) {
@@ -107,10 +121,23 @@ final class ScannerLogicalCamera {
                     var plane = image.getPlanes()[0];
                     var buffer = plane.getBuffer();
                     int width = image.getWidth(), height = image.getHeight();
+                    int rowStride = plane.getRowStride(), pixelStride = plane.getPixelStride();
                     byte[] y = new byte[width * height];
-                    for (int row = 0; row < height; row++) {
-                        buffer.position(row * plane.getRowStride());
-                        buffer.get(y, row * width, width);
+                    if (pixelStride == 1) {
+                        for (int row = 0; row < height; row++) {
+                            int offset = row * rowStride;
+                            if (offset >= buffer.limit()) break;
+                            buffer.position(offset);
+                            buffer.get(y, row * width, Math.min(width, buffer.remaining()));
+                        }
+                    } else {
+                        for (int row = 0; row < height; row++) {
+                            int rowOffset = row * rowStride;
+                            for (int col = 0; col < width; col++) {
+                                int index = rowOffset + col * pixelStride;
+                                if (index < buffer.limit()) y[row * width + col] = buffer.get(index);
+                            }
+                        }
                     }
                     handler.post(() -> {
                         if (opened == generation) client.frame(y, width, height);
@@ -148,6 +175,14 @@ final class ScannerLogicalCamera {
         } catch (Exception error) {client.failed();}
     }
 
+    boolean hasFlash() { return flashSupported; }
+    boolean isTorchEnabled() { return torch; }
+    void setTorch(boolean enabled) {
+        if (!flashSupported) return;
+        torch = enabled;
+        try { repeat(); } catch (Exception ignored) {}
+    }
+
     float zoom() {return zoom;}
     void zoom(float value) {
         zoom = range.clamp(value);
@@ -156,11 +191,16 @@ final class ScannerLogicalCamera {
     private void repeat() throws android.hardware.camera2.CameraAccessException {
         if (session == null || request == null || Build.VERSION.SDK_INT < 30) return;
         request.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom);
+        if (flashSupported) {
+            request.set(CaptureRequest.FLASH_MODE,
+                torch ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+        }
         session.setRepeatingRequest(request.build(), null, handler);
     }
 
     void close() {
         generation++;
+        torch = false;
         if (session != null) session.close();
         if (device != null) device.close();
         if (reader != null) reader.close();

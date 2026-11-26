@@ -30,8 +30,13 @@ public class MainActivity extends Activity {
     private volatile int topInset, bottomInset, keyboardInset;
     private boolean pageReady;
     private String pendingBackupScript, pendingSdoPortalScript;
-    private final java.util.concurrent.ExecutorService scheduleNetwork=java.util.concurrent.Executors.newFixedThreadPool(2);
+    private volatile String currentThemeJson = "";
+    private final java.util.concurrent.ExecutorService scheduleNetwork=java.util.concurrent.Executors.newFixedThreadPool(4);
     private static final String ORIGIN = "https://orbita.local/";
+    private static final java.util.Map<String, String> ASSET_HEADERS = java.util.Map.of(
+        "Cache-Control", "public, max-age=31536000, immutable",
+        "X-Content-Type-Options", "nosniff"
+    );
 
     private android.content.SharedPreferences preferences;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener widgetListener =
@@ -64,6 +69,7 @@ public class MainActivity extends Activity {
         sdoMaterials.restore(savedInstanceState);
 
         preferences = getSharedPreferences("orbita", Context.MODE_PRIVATE);
+        currentThemeJson = preferences.getString(CustomColors.PREF_THEME_TOKENS, "");
         preferences.registerOnSharedPreferenceChangeListener(widgetListener);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -117,7 +123,7 @@ public class MainActivity extends Activity {
                     try {
                         InputStream input = getAssets().open(path.substring(1));
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : path.endsWith(".js") ? "application/javascript" : path.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
-                        return new WebResourceResponse(mime, "UTF-8", input);
+                        return new WebResourceResponse(mime, "UTF-8", 200, "OK", ASSET_HEADERS, input);
                     } catch (Exception e) { return emptyResponse(); }
                 }
                 return emptyResponse();
@@ -247,10 +253,11 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void openSdoPortal(String url) { launchSdoPortal(url,false,""); }
         @JavascriptInterface public void resumeSdoScan(String resume) {
-            if (resume==null || resume.length()>100000)return;
+            if (resume==null || resume.length()>500000)return;
             runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this,SdoPortalActivity.class)
                 .putExtra("url","https://online-edu.mirea.ru/my/courses.php").putExtra("sync",true)
-                .putExtra("sdoResume",resume),SdoPortalActivity.REQUEST));
+                .putExtra("sdoResume",resume)
+                .putExtra("theme",currentThemeJson),SdoPortalActivity.REQUEST));
         }
         @JavascriptInterface public void syncSdoPortal(String url) { launchSdoPortal(url,true,""); }
         @JavascriptInterface public void downloadSdoMaterial(String url,String id) {
@@ -265,7 +272,8 @@ public class MainActivity extends Activity {
             if (page.isEmpty()) page = "https://online-edu.mirea.ru/my/courses.php".equals(url) ? url : SdoPortalLinks.HOME;
             String target = page;
             runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this,SdoPortalActivity.class)
-                .putExtra("url",target).putExtra("sync",sync).putExtra("sdoDownloadId",downloadId),SdoPortalActivity.REQUEST));
+                .putExtra("url",target).putExtra("sync",sync).putExtra("sdoDownloadId",downloadId)
+                .putExtra("theme",currentThemeJson),SdoPortalActivity.REQUEST));
         }
         @JavascriptInterface public String sdoFiles() { return sdoMaterials.list(); }
         @JavascriptInterface public void importSdoFiles() { runOnUiThread(sdoMaterials::choose); }
@@ -349,9 +357,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String insets() { return insetsJson(); }
         @JavascriptInterface public void appearance(final String background, final boolean light) {
             if (background == null || !background.matches("#[0-9a-fA-F]{6}")) return;
+            final int bgColor = android.graphics.Color.parseColor(background);
             runOnUiThread(new Runnable() { @Override public void run() {
+                getWindow().getDecorView().setBackgroundColor(bgColor);
+                if (web != null) web.setBackgroundColor(bgColor);
                 applySystemAppearance(light);
             } });
+        }
+        @JavascriptInterface public void appearanceTokens(final String themeJson) {
+            if (themeJson == null || themeJson.length() > 4096) return;
+            CustomColors.ThemePalette parsed = CustomColors.ThemePalette.fromJson(themeJson);
+            if (parsed == null) return;
+            currentThemeJson = themeJson;
+            preferences.edit().putString(CustomColors.PREF_THEME_TOKENS, themeJson).apply();
+            runOnUiThread(() -> {
+                getWindow().getDecorView().setBackgroundColor(parsed.bg);
+                if (web != null) web.setBackgroundColor(parsed.bg);
+                applySystemAppearance(!parsed.dark);
+            });
         }
         @JavascriptInterface public boolean launcherIcon(String variant) {
             String[] variants = {"violet", "blue", "green", "rose", "amber", "dark"};
@@ -392,7 +415,8 @@ public class MainActivity extends Activity {
             int color = background != null && background.matches("#[0-9a-fA-F]{6}")
                 ? android.graphics.Color.parseColor(background) : 0xff171922;
             runOnUiThread(() -> startActivity(new Intent(MainActivity.this, AttendanceScannerActivity.class)
-                .putExtra("background", color)));
+                .putExtra("background", color)
+                .putExtra("theme", currentThemeJson)));
         }
 
         @JavascriptInterface public void checkMireaServices(int requestId) {
@@ -576,7 +600,8 @@ public class MainActivity extends Activity {
             int color = background != null && background.matches("#[0-9a-fA-F]{6}")
                 ? android.graphics.Color.parseColor(background) : 0xff171922;
             runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, PulseGradesActivity.class)
-                .putExtra("background", color).putExtra("account", account), 730));
+                .putExtra("background", color).putExtra("account", account)
+                .putExtra("theme", currentThemeJson), 730));
         }
 
         @JavascriptInterface public void exportProfileBackup(String content) {

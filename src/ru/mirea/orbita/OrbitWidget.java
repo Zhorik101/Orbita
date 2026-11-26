@@ -24,6 +24,11 @@ import java.util.TimeZone;
 
 public class OrbitWidget extends AppWidgetProvider {
     private static boolean updateQueued;
+    private static final java.util.concurrent.ExecutorService WIDGET_WORKER = java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "orbita-widget");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     static synchronized void requestUpdate(Context context) {
         if (updateQueued) return;
@@ -31,8 +36,8 @@ public class OrbitWidget extends AppWidgetProvider {
         Context app = context.getApplicationContext();
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             synchronized (OrbitWidget.class) { updateQueued = false; }
-            updateAll(app);
-        }, 80);
+            WIDGET_WORKER.execute(() -> updateAll(app));
+        }, 120);
     }
 
     @Override public void onReceive(Context context, Intent intent) {
@@ -63,7 +68,16 @@ public class OrbitWidget extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         Class<?>[] types = { NextClassWidget.class, DayScheduleWidget.class, TasksWidget.class, DeadlineWidget.class };
         String[] kinds = { "next", "day", "tasks", "deadlines" };
-        for (int i=0; i<types.length; i++) for (int id : manager.getAppWidgetIds(new ComponentName(context, types[i]))) render(context, manager, id, kinds[i], types[i]);
+        JSONObject sharedState = null;
+        for (int i=0; i<types.length; i++) {
+            int[] ids = manager.getAppWidgetIds(new ComponentName(context, types[i]));
+            if (ids == null || ids.length == 0) continue;
+            if (sharedState == null) {
+                try { sharedState = new JSONObject(WidgetTasks.read(context.getSharedPreferences("orbita", Context.MODE_PRIVATE))); }
+                catch (Exception e) { sharedState = new JSONObject(); }
+            }
+            for (int id : ids) renderWithState(context, manager, id, kinds[i], types[i], sharedState);
+        }
     }
     private static int color(String hex, int fallback) {
         try { return hex.matches("#[0-9a-fA-F]{6}") ? Color.parseColor(hex) : fallback; } catch(Exception e) { return fallback; }
@@ -118,6 +132,10 @@ public class OrbitWidget extends AppWidgetProvider {
     private static void render(Context context, AppWidgetManager manager, int id, String kind, Class<?> receiver) {
         JSONObject state;
         try { state=new JSONObject(WidgetTasks.read(context.getSharedPreferences("orbita",Context.MODE_PRIVATE))); }catch(Exception e){state=new JSONObject();}
+        renderWithState(context, manager, id, kind, receiver, state);
+    }
+
+    private static void renderWithState(Context context, AppWidgetManager manager, int id, String kind, Class<?> receiver, JSONObject state) {
         Bundle options=manager.getAppWidgetOptions(id);
         boolean landscape=context.getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         int height=options.getInt(landscape?AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,210);

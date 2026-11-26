@@ -162,7 +162,7 @@ addTask=function(subjectPreset, options={}){
  $('#work-deadline-reminder').value=draft.deadlineReminder??original?.deadlineReminder??'';
  dueChanged=false;
  function saveWork(attach=false,synchronize=false){
-  if(attach&&!due){$('#new-work-file-status').textContent='Выбери срок, чтобы прикрепить файл к событию.';return}
+  if(attach&&!due){$('#new-work-file-status').textContent='Чтобы прикрепить файл к событию Календаря, выбери срок сдачи.';return}
   if(attach&&!state.calendarAutoSync?.tasks){$('#new-work-file-status').textContent='Сначала включи синхронизацию задач с Google Календарём в настройках.';return}
   const discipline=custom||subject;
   if(!discipline||!kind){toast('Введи вид работы и предмет');return}
@@ -408,7 +408,7 @@ function attendanceCountsHtml(rows,checked){
  if(checked!==null)cells.push([checked,'Проверено дат']);
  const unknown=rows.length-counts[1]-counts[2]-counts[3];
  return `<div class="attendance-totals">${cells.map(([count,label])=>`<div><strong>${count}</strong><small>${label}</small></div>`).join('')}</div>
-  ${unknown?`<p>Неизвестный статус: ${unknown}</p>`:''}`;
+  ${unknown?`<p class="attendance-unknown-note">Статус не подтверждён Пульсом: ${unknown} (не засчитано как пропуск)</p>`:''}`;
 }
 function paintAttendanceDialog(){
  const box=$('#course-attendance-content'),{id,filter}=attendanceDialog,info=attendanceByCourse.get(id);

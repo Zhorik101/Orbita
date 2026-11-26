@@ -55,6 +55,7 @@ function cleanSdoProfile(value){
    description:typeof input.description==='string'?input.description.trim().slice(0,1000):'',
    section:typeof input.section==='string'?input.section.trim().slice(0,100):'',
    discipline:sdoDiscipline(input.discipline),disciplineEdited:input.disciplineEdited===true,favorite:!!input.favorite,
+   ...(input.scannedEmpty===true?{scannedEmpty:true}:{}),
    extension:sdoFilesTypes.has(input.extension)?input.extension:'',
    size:Number.isSafeInteger(input.size)&&input.size>0&&input.size<=104857600?input.size:0,
    updated:Number.isSafeInteger(input.updated)&&input.updated>=0?input.updated:0});
@@ -123,22 +124,28 @@ function repairLegacySdoCourseLinks(items){
 }
 
 function inferSdoDiscipline(title,courses){
- const normalize=normalizeSdoTitle;
- const name=normalize(title);
- const matches=courses.map(sdoDiscipline).filter(course=>{
-  if(!course)return false;
-  const subject=normalize(course.name);
-  return subject.length>=4&&(name===subject||name.startsWith(subject+' '));
- }).sort((a,b)=>normalize(b.name).length-normalize(a.name).length);
+ const name=normalizeSdoTitle(title);
+ const matches=[];
+ for(const raw of courses){
+  const course=sdoDiscipline(raw);
+  if(!course)continue;
+  const subject=normalizeSdoTitle(course.name);
+  if(subject.length>=4&&(name===subject||name.startsWith(subject+' ')))matches.push({course,len:subject.length});
+ }
+ if(!matches.length)return null;
+ matches.sort((a,b)=>b.len-a.len);
  const best=matches[0];
- if(!best)return null;
- const equallySpecific=matches.filter(match=>normalize(match.name).length===normalize(best.name).length);
- return equallySpecific.every(match=>sameSdoDiscipline(best,match))?best:null;
+ for(const match of matches){
+  if(match.len!==best.len)break;
+  if(!sameSdoDiscipline(best.course,match.course))return null;
+ }
+ return best.course;
 }
 
+const sdoDisplaySuffixes={folder:/\s+Папка$/i,assignment:/\s+Задание$/i,quiz:/\s+Тест$/i,forum:/\s+Форум$/i,page:/\s+Страница$/i,material:/\s+Файл$/i};
 function sdoDisplayTitle(title,kind,portal){
- const suffix={folder:'Папка',assignment:'Задание',quiz:'Тест',forum:'Форум',page:'Страница',material:'Файл'}[kind];
- return portal&&suffix?title.replace(new RegExp('\\s+'+suffix+'$','i'),'').trim()||title:title;
+ const pattern=sdoDisplaySuffixes[kind];
+ return portal&&pattern?title.replace(pattern,'').trim()||title:title;
 }
 function readableSdoFile(title){
  return title.replace(/\.[a-z0-9]{2,6}$/i,'').replace(/_/g,' ').replace(/\s+/g,' ').trim()||title;

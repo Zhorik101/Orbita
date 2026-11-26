@@ -36,9 +36,68 @@ function prepareIndoorRoutes(){
 function routeLabel(node){return node.label+' · '+(indoorCampus.floors.find(f=>f.id===node.floor_id)?.label||node.floor_id)}
 function resetIndoorRoute(){indoorRoute=[];$('#route-status').textContent='';$('#route-steps').replaceChildren();paintIndoorRoute()}
 function refreshRouteChoices(){resetIndoorRoute();routeChoices=new Map();for(const n of loadedIndoorGraph(indoorCampus.id)?.nodes||[]){if(n.room_id&&n.label){let label=routeLabel(n);if(routeChoices.has(label))label+=' · '+n.room_id;routeChoices.set(label,n.id)}}$('#route-rooms').innerHTML=[...routeChoices].map(([label])=>'<option value="'+safe(label)+'"></option>').join('');$('#route-from').value='';$('#route-to').value='';$('#route-build').disabled=typeof indoorGraphs!=='undefined'&&!routeChoices.size;if(!routeChoices.size)$('#route-status').textContent='Для этого корпуса в исходных данных нет сети проходов. Доступен поиск аудитории на плане.'}
+const indoorGraphIndexCache=new WeakMap();
+function indoorGraphIndex(graph){
+ let index=indoorGraphIndexCache.get(graph);
+ if(index)return index;
+ const nodes=new Map(graph.nodes.map(n=>[n.id,n])),adj=new Map();
+ for(const e of graph.edges){
+  if(!nodes.has(e.from_node_id)||!nodes.has(e.to_node_id))continue;
+  const weight=Number(e.distance_meters??e.traversal_cost);
+  if(!Number.isFinite(weight)||weight<0)continue;
+  let fromList=adj.get(e.from_node_id);
+  if(!fromList){fromList=[];adj.set(e.from_node_id,fromList)}
+  fromList.push({to:e.to_node_id,weight,edge:e});
+  if(e.bidirectional){
+   let toList=adj.get(e.to_node_id);
+   if(!toList){toList=[];adj.set(e.to_node_id,toList)}
+   toList.push({to:e.from_node_id,weight,edge:e});
+  }
+ }
+ index={nodes,adj};
+ indoorGraphIndexCache.set(graph,index);
+ return index;
+}
 function findIndoorRoute(graph,from,to){
- const nodes=new Map(graph.nodes.map(n=>[n.id,n])),adj=new Map();for(const e of graph.edges){if(!nodes.has(e.from_node_id)||!nodes.has(e.to_node_id))continue;const weight=Number(e.distance_meters??e.traversal_cost);if(!Number.isFinite(weight)||weight<0)continue;const add=(a,b)=>{if(!adj.has(a))adj.set(a,[]);adj.get(a).push({to:b,weight,edge:e})};add(e.from_node_id,e.to_node_id);if(e.bidirectional)add(e.to_node_id,e.from_node_id)}
- const distances=new Map([[from,0]]),previous=new Map(),queue=[{id:from,distance:0}];while(queue.length){queue.sort((a,b)=>b.distance-a.distance);const current=queue.pop();if(current.distance!==distances.get(current.id))continue;if(current.id===to){const path=[];let id=to;while(id){path.unshift(nodes.get(id));id=previous.get(id)}return {path,distance:current.distance}}for(const next of adj.get(current.id)||[]){const d=current.distance+next.weight;if(d<(distances.get(next.to)??Infinity)){distances.set(next.to,d);previous.set(next.to,current.id);queue.push({id:next.to,distance:d})}}}return null;
+ const {nodes,adj}=indoorGraphIndex(graph);
+ const distances=new Map([[from,0]]),previous=new Map();
+ const heap=[{id:from,distance:0}];
+ const push=item=>{
+  heap.push(item);
+  let i=heap.length-1;
+  while(i>0){
+   const p=(i-1)>>1;
+   if(heap[p].distance<=heap[i].distance)break;
+   [heap[p],heap[i]]=[heap[i],heap[p]];
+   i=p;
+  }
+ };
+ const pop=()=>{
+  const top=heap[0],last=heap.pop();
+  if(heap.length){
+   heap[0]=last;
+   let i=0,n=heap.length;
+   while(true){
+    let best=i,l=2*i+1,r=l+1;
+    if(l<n&&heap[l].distance<heap[best].distance)best=l;
+    if(r<n&&heap[r].distance<heap[best].distance)best=r;
+    if(best===i)break;
+    [heap[i],heap[best]]=[heap[best],heap[i]];
+    i=best;
+   }
+  }
+  return top;
+ };
+ while(heap.length){
+  const current=pop();
+  if(current.distance!==distances.get(current.id))continue;
+  if(current.id===to){const path=[];let id=to;while(id){path.unshift(nodes.get(id));id=previous.get(id)}return {path,distance:current.distance}}
+  for(const next of adj.get(current.id)||[]){
+   const d=current.distance+next.weight;
+   if(d<(distances.get(next.to)??Infinity)){distances.set(next.to,d);previous.set(next.to,current.id);push({id:next.to,distance:d})}
+  }
+ }
+ return null;
 }
 function paintIndoorRoute(){let overlay=$('#indoor-route-overlay');if(!overlay){overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');overlay.id='indoor-route-overlay';$('#indoor-sheet').appendChild(overlay)}const floor=indoorCampus.floors[indoorFloor];overlay.setAttribute('viewBox','0 0 '+floor.width+' '+floor.height);overlay.replaceChildren();let segment=[];const flush=()=>{if(segment.length>1){const line=document.createElementNS(overlay.namespaceURI,'polyline');line.setAttribute('points',segment.map(n=>n.x+','+n.y).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','var(--accent)');line.setAttribute('stroke-width','5');line.setAttribute('vector-effect','non-scaling-stroke');line.setAttribute('stroke-linejoin','round');line.setAttribute('stroke-linecap','round');overlay.appendChild(line)}segment=[]};for(const n of indoorRoute){if(n.floor_id===floor.id)segment.push(n);else flush()}flush();for(const [index,n] of indoorRoute.entries()){if(n.floor_id!==floor.id)continue;const previous=indoorRoute[index-1],next=indoorRoute[index+1];if(index!==0&&index!==indoorRoute.length-1&&previous?.floor_id===n.floor_id&&next?.floor_id===n.floor_id)continue;const circle=document.createElementNS(overlay.namespaceURI,'circle');circle.setAttribute('cx',n.x);circle.setAttribute('cy',n.y);circle.setAttribute('r',Math.max(floor.width,floor.height)*.006);circle.setAttribute('fill',index===indoorRoute.length-1?'#e54c83':'var(--accent)');overlay.appendChild(circle)}}
 const floorBeforeRoute=showIndoorFloor;showIndoorFloor=function(index){floorBeforeRoute(index);paintIndoorRoute()};const campusBeforeRoute=chooseIndoorCampus;chooseIndoorCampus=function(){campusBeforeRoute();if(loadedIndoorGraph(indoorCampus.id))refreshRouteChoices();else prepareIndoorRoutes()};campusSelect.onchange=chooseIndoorCampus;

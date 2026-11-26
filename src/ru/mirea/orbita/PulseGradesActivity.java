@@ -31,17 +31,22 @@ public final class PulseGradesActivity extends Activity {
     private WebView loginWeb;
     private Uri attendanceLink;
     private boolean accountScreen, attendanceInFlight;
-    private int background, foreground, accent, panel;
+    private CustomColors.ThemePalette palette;
+    private int background, foreground, accent, onAccent, panel, edge, muted;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         attendanceLink = isAttendanceLink(getIntent().getData()) ? getIntent().getData() : null;
         accountScreen = getIntent().getBooleanExtra("account", false);
-        background = getIntent().getIntExtra("background", 0xff171922);
-        boolean light = Color.luminance(background) >= .179;
-        foreground = light ? Color.BLACK : Color.WHITE;
-        accent = light ? 0xff493095 : 0xffcabaff;
-        panel = CustomColors.panel(background);
+        palette = CustomColors.ThemePalette.resolve(getIntent(), getSharedPreferences("orbita", MODE_PRIVATE));
+        background = palette.bg;
+        foreground = palette.text;
+        accent = palette.accent;
+        onAccent = palette.onAccent;
+        panel = palette.glassEnabled() ? palette.surface : palette.panel;
+        edge = palette.edge;
+        muted = palette.muted;
+        boolean light = !palette.dark;
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
         getWindow().getDecorView().setSystemUiVisibility(light
@@ -50,10 +55,13 @@ public final class PulseGradesActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(background);
         Button back = button("‹", this::finish);
+        back.setTextSize(22);
+        back.setTextColor(foreground);
         back.setContentDescription("Назад");
         var toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(54)));
+        toolbar.setPadding(dp(8), dp(6), dp(16), dp(6));
+        toolbar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(50)));
         toolbar.addView(label(attendanceLink != null ? "Посещение" : accountScreen ? "Учётная запись МИРЭА" : "Баллы БРС", 20, true));
         root.addView(toolbar);
         body = new LinearLayout(this);
@@ -166,21 +174,55 @@ public final class PulseGradesActivity extends Activity {
         }
         attendanceInFlight = true;
         message("Отправляем личную отметку…", null, null);
+        String token = MireaAcademicApi.attendanceToken(attendanceLink == null ? null : attendanceLink.toString());
+        if (token == null) {
+            attendanceInFlight = false;
+            message("Не удалось прочитать токен посещения из QR-кода.", "Закрыть", this::finish);
+            return;
+        }
         network.execute(() -> {
             try {
-                boolean marked = new MireaAcademicApi(cookie).markAttendance(attendanceLink.getQueryParameter("token"));
-                if (marked) getSharedPreferences("orbita", MODE_PRIVATE).edit()
+                var approval = new MireaAcademicApi(cookie).approveAttendance(token);
+                if (approval.approved()) getSharedPreferences("orbita", MODE_PRIVATE).edit()
                     .putLong("mirea_attendance_revision", System.currentTimeMillis()).apply();
-                onScreen(() -> message(marked ? "Посещение отмечено." : "МИРЭА не подтвердила отметку. Проверь, что код ещё действует.", "Закрыть", this::finish));
+                onScreen(() -> {
+                    attendanceInFlight = false;
+                    if (approval.approved()) {
+                        message("Посещение отмечено.", "Закрыть", this::finish);
+                    } else {
+                        String reason = notYetMessage(approval.reason());
+                        if (approval.reason() == 2) {
+                            message(reason, "Повторить", () -> submitAttendance(session()));
+                        } else {
+                            message(reason, "Закрыть", this::finish);
+                        }
+                    }
+                });
             } catch (MireaAcademicApi.SignInRequired error) {
                 onScreen(() -> {
                     attendanceInFlight = false;
                     showSignIn("Для отметки нужно войти в МИРЭА.");
                 });
             } catch (Exception error) {
-                onScreen(() -> message("Ответ об отметке не получен. Проверь журнал посещений перед повторным сканированием.", "Закрыть", this::finish));
+                onScreen(() -> {
+                    attendanceInFlight = false;
+                    message("Ответ об отметке не получен. Проверь журнал посещений или повтори попытку.", "Повторить", () -> submitAttendance(session()));
+                });
             }
         });
+    }
+
+    private static String notYetMessage(int reason) {
+        return switch (reason) {
+            case 1 -> "Код устарел или недействителен. Отсканируй свежий QR-код.";
+            case 2 -> "Ожидание подтверждения от преподавателя. Повтори через пару секунд.";
+            case 3 -> "По данным системы учёта посещений ты не записан на это занятие.";
+            case 4 -> "Данное занятие находится в архиве.";
+            case 5 -> "Не зафиксирован проход через турникет СКУД.";
+            case 6 -> "Невозможно отметиться: зафиксировано уважительное отсутствие.";
+            case 7 -> "Невозможно отметиться: зафиксировано нарушение распорядка.";
+            default -> "МИРЭА не подтвердила отметку. Проверь, что код ещё действует.";
+        };
     }
 
     private static String failure(Exception error) {
@@ -210,10 +252,11 @@ public final class PulseGradesActivity extends Activity {
             .forEach(course -> {
                 var card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.VERTICAL);
-                card.setPadding(dp(17), dp(14), dp(17), dp(14));
+                card.setPadding(dp(18), dp(15), dp(18), dp(15));
                 GradientDrawable shape = new GradientDrawable();
-                shape.setCornerRadius(dp(19));
+                shape.setCornerRadius(dp(22));
                 shape.setColor(panel);
+                shape.setStroke(dp(1), edge);
                 card.setBackground(shape);
                 card.addView(label(course.name(), 16, true));
                 String points = course.total() == null ? "Баллы ещё не выставлены" : numbers.format(course.total()) + " балла";
@@ -222,7 +265,12 @@ public final class PulseGradesActivity extends Activity {
                 score.setTextColor(accent);
                 score.setPadding(0, dp(8), 0, 0);
                 card.addView(score);
-                if (course.attendance() != null) card.addView(label("За посещение: " + numbers.format(course.attendance()), 13, false));
+                if (course.attendance() != null) {
+                    TextView att = label("За посещение: " + numbers.format(course.attendance()), 13, false);
+                    att.setTextColor(muted);
+                    att.setPadding(0, dp(4), 0, 0);
+                    card.addView(att);
+                }
                 var position = new LinearLayout.LayoutParams(-1, -2);
                 position.bottomMargin = dp(10);
                 list.addView(card, position);
@@ -235,10 +283,41 @@ public final class PulseGradesActivity extends Activity {
         clearBody();
         var box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(18), dp(20), dp(12));
-        box.addView(label(text, 16, false));
-        if (next != null) box.addView(button(action, next));
+        box.setPadding(dp(20), dp(20), dp(20), dp(20));
+        var card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(20));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setCornerRadius(dp(24));
+        cardBg.setColor(panel);
+        cardBg.setStroke(dp(1), edge);
+        card.setBackground(cardBg);
+        TextView msg = label(text, 16, false);
+        msg.setLineSpacing(0, 1.25f);
+        card.addView(msg);
+        if (next != null) {
+            Button cta = primaryButton(action, next);
+            var lp = new LinearLayout.LayoutParams(-1, dp(48));
+            lp.topMargin = dp(16);
+            card.addView(cta, lp);
+        }
+        box.addView(card);
         body.addView(box);
+    }
+
+    private Button primaryButton(String text, Runnable action) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(15);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(onAccent);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(16));
+        shape.setColor(accent);
+        button.setBackground(shape);
+        button.setOnClickListener(view -> action.run());
+        return button;
     }
 
     private void clearBody() {
@@ -277,16 +356,18 @@ public final class PulseGradesActivity extends Activity {
     }
 
     static boolean isAttendanceLink(Uri url) {
-        return url != null && isUniversityOrigin(url) && PULSE.getHost().equals(url.getHost())
-            && "/selfapprove".equals(url.getEncodedPath()) && url.getFragment() == null
-            && url.getEncodedQuery() != null
-            && url.getEncodedQuery().matches("token=[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+        return url != null && MireaAcademicApi.attendanceToken(url.toString()) != null;
     }
 
     private static boolean isUniversityOrigin(Uri url) {
-        if (!"https".equals(url.getScheme()) || url.getUserInfo() != null || url.getPort() != -1) return false;
+        if (url == null || !"https".equalsIgnoreCase(url.getScheme()) || url.getUserInfo() != null) return false;
+        int port = url.getPort();
+        if (port != -1 && port != 443) return false;
         String host = url.getHost();
-        return PULSE.getHost().equals(host) || "login.mirea.ru".equals(host) || "sso.mirea.ru".equals(host);
+        if (host == null) return false;
+        String lower = host.toLowerCase(Locale.ROOT);
+        return PULSE.getHost().equals(lower) || "attendance-app.mirea.ru".equals(lower)
+            || "login.mirea.ru".equals(lower) || "sso.mirea.ru".equals(lower);
     }
 
     private int dp(float value) {

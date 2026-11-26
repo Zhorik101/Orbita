@@ -171,21 +171,13 @@ public class QuickTaskActivity extends Activity {
                 finish();return;
             }
         }
-        String theme=snapshot.optString("theme","dark");
-        background="dark".equals(theme)?Color.BLACK:0xfff4f5f9;
-        accent="dark".equals(theme)?0xffa9c4ff:0xff7060dc;
-        if("green".equals(theme))accent=0xff718967;
-        if("pink".equals(theme))accent=0xffbb7f9d;
-        if("blue".equals(theme))accent=0xff638cbd;
-        JSONObject custom=snapshot.optJSONObject("customAppearance");
-        boolean customMode = "custom".equals(snapshot.optString("appearanceMode")) && custom != null;
-        if (customMode) {
-            background = CustomColors.background(parseColor(custom.optString("background"), background));
-            accent = CustomColors.accent(parseColor(custom.optString("accent"), accent), background, CustomColors.panel(background));
-        }
-        foreground=Color.luminance(background)<.179?Color.WHITE:0xff17191e;
-        onAccent=Color.luminance(accent)<.179?Color.WHITE:Color.BLACK;
-        surface=customMode?CustomColors.panel(background):blend(background,foreground,.075f);muted=blend(background,foreground,.65f);
+        CustomColors.ThemePalette palette = CustomColors.ThemePalette.resolve(getIntent(), preferences);
+        background = palette.bg;
+        accent = palette.accent;
+        foreground = palette.text;
+        onAccent = palette.onAccent;
+        surface = palette.panel;
+        muted = palette.muted;
 
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(12),dp(18),dp(16));

@@ -28,7 +28,7 @@ function renderMiniHub(){
   {id:'mini-groups',icon:'people',name:'Группы',caption:'Твоя группа и избранные',color:'violet',meta:state.group},
   {id:'tasks',icon:'check',name:'Задачи',caption:'Всё, что нужно сделать',color:'blue',meta:pending?`Осталось: ${pending}`:'Всё сделано'},
   {id:'cards',icon:'grid',name:'Карточки',caption:'Настроить главный экран',color:'pink',meta:'Свой порядок'},
-  {id:'calendar',icon:'calendar',name:'Календарь',caption:'Посмотреть весь месяц',color:'yellow',meta:'Расписание · демо'}
+  {id:'calendar',icon:'calendar',name:'Календарь',caption:'Посмотреть весь месяц',color:'yellow',meta:'Расписание · МИРЭА'}
  ];
  $('#mini-grid').innerHTML=tiles.map(tile=>`<button class="mini-tile ${tile.color}" data-mini-open="${tile.id}"><span class="mini-tile-top"><i>${icon(tile.icon)}</i><span>↗</span></span><b>${tile.name}</b><p>${tile.caption}</p><small>${safe(tile.meta)}</small></button>`).join('');
  $$('[data-mini-open]').forEach(button=>button.onclick=()=>{

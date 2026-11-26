@@ -102,9 +102,14 @@ window.orbitaSdoPortalImport=json=>{
  for(const result of pages){
   if(!Array.isArray(result?.links))continue;
   let parent=seen.get(canonicalSdoLink(result.parent));
-  if(parent?.kind==='assignment'&&typeof result.description==='string'&&result.description.trim()){
-   const updated={...parent,description:result.description.trim().slice(0,1000)};
-   items[items.indexOf(parent)]=updated;seen.set(updated.url,updated);parent=updated;
+  if(parent){
+   const desc=(typeof result.description==='string'?result.description.trim().slice(0,1000):'');
+   const empty=!!result.empty && !result.links.length;
+   const changed=(desc&&desc!==parent.description) || (empty !== !!parent.scannedEmpty);
+   if(changed){
+    const updated={...parent,...(desc?{description:desc}:{}),scannedEmpty:empty};
+    items[items.indexOf(parent)]=updated;seen.set(updated.url,updated);parent=updated;
+   }
   }
   const portalCourse=canonicalSdoLink(result.course)||items.find(entry=>parent?.courseId===entry.id)?.url||'';
   let course=portalCourse&&portalCourse.includes('/course/view.php?')?seen.get(portalCourse):null;
@@ -188,8 +193,9 @@ function sdoDownloadLink(item,text='Скачать',label=text){
  return `<a class="sdo-action" data-sdo-portal data-sdo-download="${safe(item.id)}" aria-label="${safe(label)}" href="${safe(item.url)}">${safe(text)} ↗</a>`;
 }
 function sdoItemHtml(item){
+ const label=item.document?(item.extension||'Файл').toUpperCase():(sdoKinds[item.kind]||sdoKinds.other);
  return `<article class="course-discipline sdo-item">
-  <button type="button" class="sdo-item-title" data-sdo-item="${item.id}">${safe(sdoDisplayTitle(item.title,item.kind,item.source==='portal'))} ${courseChevron()}</button>
+  <button type="button" class="sdo-item-title" data-sdo-item="${item.id}"><span class="sdo-title-row"><span class="sdo-kind-badge">${safe(label)}</span><span>${safe(sdoDisplayTitle(item.title,item.kind,item.source==='portal'))}</span></span>${courseChevron()}</button>
   ${sdoDownloadable(item)?sdoDownloadLink(item):''}
   <p>${safe(sdoItemText(item))}</p></article>`;
 }
@@ -438,13 +444,17 @@ function setSdoAttachment(taskId,id,attach=true){
  return saveSdo({...state.sdo,attachments:next});
 }
 function newSdoTask(item){
- const linked=state.tasks.find(task=>task.sdoUrl&&task.sdoUrl===item.url||(state.sdo.attachments[task.workId]||[]).includes(item.id));
+ const childItems=state.sdo.items.filter(row=>row.assignmentId===item.id);
+ const localCopyIds=childItems.map(row=>row.document&&sdoDeviceFiles.has(row.id)?row.id
+  :state.sdo.items.find(copy=>copy.sourceId===row.id&&sdoDeviceFiles.has(copy.id))?.id).filter(Boolean);
+ const relatedIds=[item.id,...localCopyIds,...childItems.filter(row=>!row.document).map(row=>row.id)];
+ const linked=state.tasks.find(task=>task.sdoUrl&&task.sdoUrl===item.url||relatedIds.some(id=>(state.sdo.attachments[task.workId]||[]).includes(id)));
  if(linked){
   if(linked.done)toast('Связанная задача уже выполнена.');else addTask(null,{workId:linked.workId});
   return;
  }
  if(item.kind==='assignment'){
-  addTask(null,{draft:{title:item.title,subject:sdoDisciplineOf(item)?.name||'Личное',kind:'Задание СДО',source:item.url,comment:item.description||'',fileIds:[item.id]}});
+  addTask(null,{draft:{title:sdoDisplayTitle(item.title,item.kind,item.source==='portal'),subject:sdoDisciplineOf(item)?.name||'Личное',kind:'Задание СДО',source:item.url,comment:item.description||'',fileIds:[...new Set(relatedIds)].slice(0,50)}});
   return;
  }
  const previous=state.tasks;
@@ -513,18 +523,24 @@ function showSdoItem(item){
   <button type="button" id="sdo-edit-item">Изменить</button>
   ${['folder','page','assignment'].includes(item.kind)&&window.OrbitaAndroid?.syncSdoPortal?
    '<button type="button" id="sdo-sync-materials">Обновить файлы</button>':''}
-  ${item.kind==='assignment'?`<button type="button" id="sdo-new-task">${linked?'Открыть связанную задачу':'Создать личную задачу'}</button>
+  ${item.kind==='assignment'?`<button type="button" id="sdo-new-task">${linked?'Открыть связанную задачу':'Создать задачу с материалами'}</button>
+   ${files.some(row=>sdoDownloadable(row)&&!sdoDeviceFiles.has(row.id)&&!state.sdo.items.some(copy=>copy.sourceId===row.id&&sdoDeviceFiles.has(copy.id)))&&window.OrbitaAndroid?.downloadSdoMaterial?'<button type="button" id="sdo-download-all">Скачать все материалы задания</button>':''}
    ${window.OrbitaAndroid?.importSdoFiles?'<button type="button" id="sdo-import-assignment">Импортировать вложения задания</button>':''}`:''}</div>
   ${files.length?`<h3>${item.kind==='assignment'?'Материалы задания':'Файлы'} <small class="sdo-file-count">${files.length}</small></h3>
    <ul class="sdo-file-list">${[...files].sort((a,b)=>a.title.localeCompare(b.title,'ru',{numeric:true})).map(row=>
     `<li><span class="sdo-file-name">${safe(row.title)}</span>${sdoDownloadable(row)?
       sdoDownloadLink(row,'Скачать','Скачать «'+row.title+'»'):
       `<button type="button" data-assignment-material="${row.id}">Открыть</button>`}</li>`).join('')}</ul>`:''}
-  ${item.kind==='folder'&&!files.length?'<p>Список файлов ещё не загружен. Нажми «Обновить файлы».</p>':''}
+  ${['folder','page','assignment'].includes(item.kind)&&!files.length?(item.scannedEmpty?'<p>Проверено — в СДО внутри пока нет файлов.</p>':'<p>Список файлов ещё не загружен. Нажми «Обновить файлы».</p>'):''}
   <div id="sdo-pick-task"></div>`);
  paintSdoTaskChoice($('#sdo-pick-task'),item,false);
  $('#sdo-edit-item').onclick=()=>editSdoItem(item);
  $('#sdo-sync-materials')?.addEventListener('click',()=>window.OrbitaAndroid.syncSdoPortal(item.url));
+ $('#sdo-download-all')?.addEventListener('click',()=>{
+  const missing=files.filter(row=>sdoDownloadable(row)&&!sdoDeviceFiles.has(row.id)&&!state.sdo.items.some(copy=>copy.sourceId===row.id&&sdoDeviceFiles.has(copy.id)));
+  if(!missing.length){toast('Все материалы уже загружены.');return}
+  window.startSdoAssignmentDownload?.(item,missing.map(row=>row.id));
+ });
  const taskButton=$('#sdo-new-task');
  if(taskButton)taskButton.onclick=()=>newSdoTask(item);
  const importAssignment=$('#sdo-import-assignment');

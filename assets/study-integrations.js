@@ -29,10 +29,20 @@ function studyLocalCopy(source){
   state.sdo.items.find(item=>item.sourceId===source.id&&sdoDeviceFiles.has(item.id));
 }
 function nextStudyDownload(draft){
+ if(!Array.isArray(draft.fileIds))draft.fileIds=[];
  if(!draft.queue?.length){
   delete draft.active;
-  writeStudyLocal(studyDraftKey,draft);
-  restoreStudyDraft(draft);
+  const openTask=draft.returnToTask!==false;
+  delete draft.returnToTask;
+  writeStudyLocal(studyDraftKey,openTask?draft:null);
+  if(openTask)restoreStudyDraft(draft);
+  else{
+   toast('Материалы задания загружены');
+   if(draft.assignmentId){
+    const item=state.sdo.items.find(row=>row.id===draft.assignmentId);
+    if(item)showSdoItem(item);
+   }
+  }
   return;
  }
  const sourceId=draft.queue.shift();
@@ -40,7 +50,7 @@ function nextStudyDownload(draft){
  if(!source){nextStudyDownload(draft);return}
  const existing=studyLocalCopy(source);
  if(existing){
-  draft.fileIds=[...new Set([...draft.fileIds,existing.id])];
+  draft.fileIds=[...new Set([...(draft.fileIds||[]),existing.id])];
   nextStudyDownload(draft);
   return;
  }
@@ -48,20 +58,30 @@ function nextStudyDownload(draft){
  if(!writeStudyLocal(studyDraftKey,draft))return;
  window.OrbitaAndroid?.downloadSdoMaterial?.(source.url,source.id);
 }
+window.startSdoAssignmentDownload=(assignment,queue)=>{
+ if(!Array.isArray(queue)||!queue.length)return;
+ const draft={workId:'',assignmentId:assignment.id,returnToTask:false,fileIds:[],queue:[...queue]};
+ nextStudyDownload(draft);
+};
 window.finishStudyDownload=(source,id)=>{
  const draft=readStudyLocal(studyDraftKey);
  if(!draft||draft.active!==source)return false;
- draft.fileIds=[...new Set([...draft.fileIds,id])];
+ draft.fileIds=[...new Set([...(draft.fileIds||[]),id])];
  setTimeout(()=>nextStudyDownload(draft),0);
  return true;
 };
 window.cancelStudyDownload=source=>{
  const draft=readStudyLocal(studyDraftKey);
  if(!draft||draft.active!==source)return;
+ const openTask=draft.returnToTask!==false;
  delete draft.active;
  delete draft.queue;
- writeStudyLocal(studyDraftKey,draft);
- restoreStudyDraft(draft);
+ writeStudyLocal(studyDraftKey,openTask?draft:null);
+ if(openTask)restoreStudyDraft(draft);
+ else if(draft.assignmentId){
+  const item=state.sdo.items.find(row=>row.id===draft.assignmentId);
+  if(item)showSdoItem(item);
+ }
 };
 window.openStudyMaterialPicker=draft=>{
  if(!writeStudyLocal(studyDraftKey,draft))return;
@@ -145,11 +165,17 @@ function cleanStudyDriveUrl(value){
  }catch{}
  return '';
 }
-function studyPrompt(task,ids,mode){
+function studyPrompt(task,ids,mode,goal='plan'){
  const clean=value=>String(value||'').replace(/https?:\/\/[^\s<>]+/g,link=>canonicalSdoLink(link)||cleanStudyDriveUrl(link)||'[ссылка скрыта]')
   .replace(/\b(?:access_token|refresh_token|sesskey|authorization|cookie|password)\s*[:=]\s*[^\r\n]*/gi,'[секрет скрыт]');
  const source=canonicalSdoLink(task.sdoUrl);
- const rows=['Помоги разобраться с учебной задачей и подготовиться к её выполнению.',
+ const goals={
+  plan:'Помоги разобраться с учебной задачей и составить пошаговый план выполнения.',
+  explain:'Объясни условие задания простыми словами и разбери ключевые понятия и формулы.',
+  defense:'Подготовь меня к защите работы: перечисли частые вопросы преподавателя и краткие ответы.',
+  summary:'Кратко структурируй суть задания, требования, ожидаемый результат и список для самопроверки.'
+ };
+ const rows=[goals[goal]||goals.plan,
   'Дисциплина: '+clean(task.subject),'Задание: '+clean(task.text),'Вид работы: '+clean(task.kind)];
  if(task.comment)rows.push('Условие: '+clean(task.comment));
  if((mode==='deadline'||mode==='full')&&task.dueISO)rows.push('Срок: '+clean(task.dueISO));
@@ -163,34 +189,37 @@ function studyPrompt(task,ids,mode){
   }
   if(attached.size)rows.push('Локальные файлы перечислены по имени. Этот запрос передаёт только текст и ссылки.');
  }
- rows.push('Объясни условие простыми словами, выдели необходимые знания, предложи план и вопросы для защиты. Если документы недоступны, укажи это.');
+ rows.push('Если каких-то данных или файлов не хватает, честно укажи это перед ответом.');
  return rows.join('\n');
 }
 window.showStudyAi=(task,ids=[],draft=null)=>{
- modal('<h2>Разобрать с ИИ</h2><label class="control-field">Помощник <select id="study-ai-provider"><option value="other">Другое приложение</option><option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option><option value="claude">Claude</option></select></label><label class="control-field">Контекст <select id="study-ai-mode"><option value="full">Полный учебный контекст</option><option value="text">Только текст</option><option value="links">Текст и материалы</option><option value="deadline">Текст, материалы и срок</option></select></label><label class="control-field">Предпросмотр <textarea id="study-ai-text" rows="10" readonly></textarea></label><p>Передаётся текст. Доступ помощника к документам зависит от разрешений.</p><div class="work-chips"><button id="study-ai-copy">Скопировать запрос</button><button id="study-ai-share">Поделиться</button></div>');
+ modal('<h2>Разобрать с ИИ</h2><label class="control-field">Цель <select id="study-ai-goal"><option value="plan">План решения</option><option value="explain">Объяснить простыми словами</option><option value="defense">Вопросы к защите</option><option value="summary">Краткий чек-лист</option></select></label><label class="control-field">Помощник <select id="study-ai-provider"><option value="other">Другое приложение</option><option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option><option value="claude">Claude</option></select></label><label class="control-field">Контекст <select id="study-ai-mode"><option value="full">Полный учебный контекст</option><option value="text">Только текст</option><option value="links">Текст и материалы</option><option value="deadline">Текст, материалы и срок</option></select></label><label class="control-field">Предпросмотр <textarea id="study-ai-text" rows="9" readonly></textarea></label><p>Передаётся только текст. Для разбора содержимого файла отправь его помощнику отдельно.</p><div class="work-chips"><button class="primary" id="study-ai-copy">Скопировать запрос</button><button id="study-ai-share">Открыть / поделиться</button></div>');
  if(draft){
   const back=document.createElement('button');back.type='button';back.textContent='К задаче';
   back.onclick=()=>restoreStudyDraft(draft);$('#study-ai-share').after(back);
  }
- const provider=$('#study-ai-provider'), mode=$('#study-ai-mode'), preview=$('#study-ai-text');
+ const goal=$('#study-ai-goal'), provider=$('#study-ai-provider'), mode=$('#study-ai-mode'), preview=$('#study-ai-text');
  syncSdoFiles();
  const attached=new Set([...(state.sdo.attachments[task.workId]||[]),...ids]);
  const local=state.sdo.items.filter(file=>attached.has(file.id)&&file.document&&sdoDeviceFiles.has(file.id));
  if(local.length&&window.OrbitaAndroid?.shareStudyFile){
   const panel=document.createElement('section');
-  panel.innerHTML='<h3>Передать локальный файл</h3><p>Выбери один документ. В системном меню появятся приложения, которые принимают его формат. Если помощник не принимает вложение, скопируй запрос и добавь файл вручную.</p>';
+  panel.innerHTML='<h3>Передать локальный файл</h3><p>Выбери документ — откроется системное меню приложений для его формата.</p><div class="work-chips" data-ai-files></div>';
+  const chips=panel.querySelector('[data-ai-files]');
   for(const file of local){
    const button=document.createElement('button');
    button.type='button';button.textContent='Текст и файл: '+file.title;
    button.onclick=()=>window.OrbitaAndroid.shareStudyFile(preview.value,file.id);
-   panel.append(button);
+   chips.append(button);
   }
   $('#study-ai-share').parentElement.after(panel);
  }
  provider.value=readStudyLocal('orbita.studyAi')||'other';
  provider.onchange=()=>writeStudyLocal('orbita.studyAi',provider.value);
- mode.onchange=()=>{preview.value=studyPrompt(task,ids,mode.value)};
- mode.onchange();
+ const updatePrompt=()=>{preview.value=studyPrompt(task,ids,mode.value,goal.value)};
+ goal.onchange=updatePrompt;
+ mode.onchange=updatePrompt;
+ updatePrompt();
  $('#study-ai-copy').onclick=async()=>{
   try{
    if(window.OrbitaAndroid?.copyStudyText)window.OrbitaAndroid.copyStudyText(preview.value);
@@ -252,8 +281,8 @@ function paintStudySync(job){
  let drivePending=false;
  try{drivePending=!!JSON.parse(window.OrbitaAndroid?.workAttachments?.(job.workId)||'{}').drivePending}catch{}
  $('#study-sync-files').textContent=Math.min(job.files.length,job.completed.length+Number(drivePending))+' из '+job.files.length;
- $('#study-sync-event-files').textContent=job.driveOnly?'Без события':job.completed.length+' из '+job.files.length;
- $('#study-sync-message').textContent=job.message||'';
+ $('#study-sync-event-files').textContent=job.driveOnly?'Без срока — только Google Диск':job.completed.length+' из '+job.files.length;
+ $('#study-sync-message').textContent=job.message||(job.driveOnly&&job.files.length?'Срок сдачи не задан: файлы отправятся только на Google Диск.':'');
  $('#study-sync-start').disabled=job.running||job.index>=job.files.length;
  $('#study-sync-start').textContent=job.failed?'Повторить':job.index?'Продолжить':'Отправить файлы в Google';
  $('#study-sync-pause').hidden=!job.running;

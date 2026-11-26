@@ -9,61 +9,104 @@ function colorContrast(a,b){
  return (Math.max(first,second)+.05)/(Math.min(first,second)+.05);
 }
 function ensureContrast(color,text,...surfaces){
- for(let i=0;i<12&&surfaces.some(surface=>colorContrast(color,surface)<4.5);i++)color=mixColor(color,text,.2);
+ for(let i=0;i<22&&surfaces.some(surface=>colorContrast(color,surface)<4.5);i++)color=mixColor(color,text,.22);
  return color;
 }
 function appearancePalette(accent,background,custom=true){
+ const rawAccent=accent;
  if(custom){
   const channels=rgb(background),spread=Math.max(...channels)-Math.min(...channels);
-  const dark=luminance(background)<.179;
-  // Pull vivid and middle-tone colors toward a tinted light or dark base.
-  const normalization=Math.max(0,(spread-96)/180,luminance(background)>.09&&luminance(background)<.48?.65:0);
-  background=mixColor(background,dark?'#101218':'#f5f6fa',normalization);
+  const bgLum=luminance(background);
+  const dark=bgLum<.24;
+  // Preserve chosen color saturation; only gently cushion extreme neon or mid-luminance backgrounds.
+  const neonSoften=spread>175?(spread-175)/420:0;
+  const midSoften=bgLum>.16&&bgLum<.36&&spread>120?.14:0;
+  const normalization=Math.min(.22,Math.max(0,neonSoften,midSoften));
+  background=mixColor(background,dark?'#0d1017':'#f4f6fb',normalization);
   const text=dark?'#ffffff':'#111318';
-  const panel=mixColor(background,'#ffffff',dark?.10:.60);
-  const line=mixColor(panel,text,dark?.19:.18);
+  const panel=mixColor(background,'#ffffff',dark?.11:.66);
+  const line=mixColor(panel,text,dark?.20:.16);
   accent=ensureContrast(accent,text,background,panel);
-  const soft=mixColor(panel,accent,.11);
-  const muted=ensureContrast(mixColor(panel,text,.66),text,background,panel,soft);
-  return {accent,background,text,panel,line,muted,soft,onAccent:readableText(accent),dark};
+  const soft=mixColor(panel,accent,dark?.14:.12);
+  const muted=ensureContrast(mixColor(panel,text,dark?.64:.62),text,background,panel,soft);
+  const scannerAccent=mixColor(rawAccent,dark?'#ffffff':rawAccent,dark?.12:0);
+  return {accent,rawAccent,scannerAccent,background,text,panel,line,muted,soft,onAccent:readableText(accent),dark};
  }
- const text=readableText(background),toward=text==='#ffffff'?'#ffffff':'#000000';
- return {accent,background,text,panel:mixColor(background,toward,.065),line:mixColor(background,toward,.14),muted:mixColor(background,text,.62),soft:mixColor(background,accent,.2),onAccent:readableText(accent),dark:text==='#ffffff'};
+ const text=readableText(background),toward=text==='#ffffff'?'#ffffff':'#000000',dark=text==='#ffffff';
+ const scannerAccent=mixColor(rawAccent,dark?'#ffffff':rawAccent,dark?.12:0);
+ return {accent,rawAccent,scannerAccent,background,text,panel:mixColor(background,toward,.075),line:mixColor(background,toward,.15),muted:mixColor(background,text,.62),soft:mixColor(background,accent,.18),onAccent:readableText(accent),dark};
 }
-const glassModes=['off','low','normal'];
+const glassModes=['off','low','normal','strong'];
+if(state.glassEffect==='standard')state.glassEffect='normal';
 state.glassEffect=glassModes.includes(state.glassEffect)?state.glassEffect:'normal';
 
 function glassPalette(palette, mode){
- const {panel,background,accent,text,muted,line,dark}=palette;
- if(mode==='off')return {'--glass-surface':panel,'--glass-chrome':panel,'--glass-solid':panel,'--glass-edge':line,
-  '--glass-highlight':'transparent','--glass-blur':'0px','--glass-toolbar-blur':'0px','--glass-dialog-blur':'0px'};
- const contrast=Math.abs(luminance(panel)-luminance(background));
- const tint=mixColor(panel,accent,dark?.055:.035);
- const low=mode==='low';
- // Keep foreground contrast even when a bright or dark part of the page scrolls under the glass.
- let opacity=low?.96:Math.max(dark?.88:.90,.88+contrast*.3);
+ const {panel,background,accent,text,muted,line,dark,scannerAccent}=palette;
+ const [h,s,l]=typeof colorToHsl==='function'?colorToHsl(accent):[220,75,65];
+ const orb1=accent;
+ const orb2=typeof hslToColor==='function'?hslToColor((h+44)%360,Math.max(48,Math.min(92,s)),dark?60:58):accent;
+ const orb3=typeof hslToColor==='function'?hslToColor((h+308)%360,Math.max(45,Math.min(88,s)),dark?55:54):accent;
+ if(mode==='off')return {'--glass-surface':panel,'--glass-surface-strong':panel,'--glass-chrome':panel,'--glass-solid':panel,'--glass-edge':line,
+  '--glass-highlight':'transparent','--glass-rim-bottom':'transparent','--glass-sheen':'transparent','--glass-sheen-grad':'none',
+  '--glass-inner':'var(--accent-soft)','--glass-shadow':'rgba(0,0,0,0.08)','--glass-brightness':'1',
+  '--glass-orb-1':orb1,'--glass-orb-2':orb2,'--glass-orb-3':orb3,
+  '--glass-text':text,'--glass-muted':muted,'--glass-accent-text':accent,
+  '--scanner-accent':scannerAccent||accent,'--glass-blur':'0px','--glass-card-blur':'0px','--glass-toolbar-blur':'0px','--glass-dialog-blur':'0px'};
+ const baseTint=dark?mixColor(background,'#06080f',.30):'#ffffff';
+ const tint=mixColor(baseTint,accent,dark?.07:.02);
+ const low=mode==='low',strong=mode==='strong';
+ let opacity=low?(dark?.66:.68):strong?(dark?.52:.52):(dark?.58:.58);
  while(opacity<1&&['#000000','#ffffff'].some(underlay=>colorContrast(text,mixColor(underlay,tint,opacity))<4.5)){
   opacity=Math.min(1,opacity+.02);
  }
  const backgrounds=['#000000','#ffffff'].map(underlay=>mixColor(underlay,tint,opacity));
  const rgba=(color,alpha)=>`rgba(${rgb(color).join(',')},${alpha.toFixed(3)})`;
- return {'--glass-surface':rgba(tint,opacity),'--glass-chrome':rgba(tint,Math.min(1,opacity+.02)),
-  '--glass-solid':tint,'--glass-edge':mixColor(line,accent,dark?.27:.20),
-  '--glass-highlight':rgba(accent,dark?.12:.08),
+ const sheenGrad=dark
+  ?(strong
+   ?`linear-gradient(138deg,rgba(255,255,255,0.22) 0%,${rgba(accent,0.16)} 32%,rgba(255,255,255,0.02) 64%,${rgba(orb2,0.10)} 100%)`
+   :low
+   ?`linear-gradient(142deg,rgba(255,255,255,0.10) 0%,rgba(255,255,255,0.01) 60%,${rgba(accent,0.06)} 100%)`
+   :`linear-gradient(140deg,rgba(255,255,255,0.16) 0%,${rgba(accent,0.12)} 34%,rgba(255,255,255,0.02) 68%,rgba(255,255,255,0.07) 100%)`)
+  :(strong
+   ?`linear-gradient(138deg,rgba(255,255,255,0.88) 0%,rgba(255,255,255,0.26) 52%,${rgba(accent,0.14)} 100%)`
+   :low
+   ?`linear-gradient(142deg,rgba(255,255,255,0.58) 0%,rgba(255,255,255,0.16) 65%,${rgba(accent,0.06)} 100%)`
+   :`linear-gradient(140deg,rgba(255,255,255,0.74) 0%,rgba(255,255,255,0.22) 56%,${rgba(accent,0.10)} 100%)`);
+ const chromeAlpha=strong?(dark?.48:.52):low?(dark?.70:.72):(dark?.54:.56);
+ const edgeColor=dark?(strong?'rgba(255,255,255,0.24)':low?'rgba(255,255,255,0.13)':'rgba(255,255,255,0.19)')
+  :(strong?'rgba(255,255,255,0.92)':low?'rgba(255,255,255,0.68)':'rgba(255,255,255,0.82)');
+ return {'--glass-surface':rgba(tint,opacity),'--glass-surface-strong':rgba(tint,Math.min(.92,opacity+.16)),
+  '--glass-chrome':rgba(tint,chromeAlpha),
+  '--glass-solid':tint,'--glass-edge':edgeColor,
+  '--glass-highlight':dark?(strong?'rgba(255,255,255,0.34)':'rgba(255,255,255,0.22)'):'rgba(255,255,255,0.95)',
+  '--glass-rim-bottom':dark?'rgba(255,255,255,0.07)':'rgba(0,0,0,0.06)',
+  '--glass-sheen':rgba(accent,strong?.22:.15),
+  '--glass-sheen-grad':sheenGrad,
+  '--glass-inner':dark?rgba(accent,strong?.18:.13):rgba('#ffffff',strong?.56:.46),
+  '--glass-shadow':dark?(strong?'rgba(0,0,0,0.46)':'rgba(0,0,0,0.34)'):'rgba(18,26,48,0.12)',
+  '--glass-brightness':dark?(strong?'1.14':'1.09'):(strong?'1.05':'1.03'),
+  '--glass-orb-1':orb1,'--glass-orb-2':orb2,'--glass-orb-3':orb3,
   '--glass-text':ensureContrast(text,readableText(tint),...backgrounds),
   '--glass-muted':ensureContrast(muted,text,...backgrounds),
   '--glass-accent-text':ensureContrast(accent,text,...backgrounds),
-  '--glass-blur':low?'5px':'18px','--glass-toolbar-blur':low?'3px':'14px',
-  '--glass-dialog-blur':low?'0px':'8px'};
+  '--scanner-accent':scannerAccent||accent,
+  '--glass-blur':low?'5px':strong?'32px':'24px',
+  '--glass-card-blur':low?'5px':strong?'28px':'20px',
+  '--glass-toolbar-blur':low?'4px':strong?'24px':'18px',
+  '--glass-dialog-blur':low?'6px':strong?'22px':'16px'};
 }
 function applyGlass(palette){
  const reduced=window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
- const mode=state.glassEffect==='normal'&&reduced?'low':state.glassEffect;
+ const mode=state.glassEffect==='normal'&&reduced?'low':state.glassEffect==='strong'&&reduced?'low':state.glassEffect;
  document.body.dataset.glass=mode;
  const vars=glassPalette(palette,mode);
- for(const [key,value] of Object.entries(vars))document.body.style.setProperty(key,value);
+ for(const [key,value] of Object.entries(vars)){
+  document.documentElement.style.setProperty(key,value);
+  document.body.style.setProperty(key,value);
+ }
  const input=$('#glass-effect');
  if(input)input.value=state.glassEffect;
+ return {mode,vars};
 }
 state.appearanceMode=state.appearanceMode==='custom'?'custom':'preset';
 state.customAppearance={accent:'#a9c4ff',background:'#000000',...state.customAppearance};
@@ -72,12 +115,12 @@ let appearanceDraft=null;
 function courseChevron(direction='right'){
  return `<svg class="row-chevron chevron-${direction}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`;
 }
-$('#settings-page').innerHTML=`<div class="settings-layout"><section class="settings-intro"><span class="eyebrow">ТВОЁ ПРОСТРАНСТВО</span><h2>Настройки</h2><p>Пусть приложение выглядит по-твоему.</p></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">${icon('people')}</span><div><h3>Учёба</h3><p>Группа запоминается между запусками</p></div></div><button class="settings-link" id="settings-group"><span>Моя группа</span><b id="settings-group-name"></b>${courseChevron()}</button></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">◈</span><div><h3>Готовые темы</h3><p>Выбери шаблон одним касанием</p></div></div><div id="theme-options" class="preset-grid"></div></section><section class="settings-section custom-theme-section"><div class="settings-section-title"><span class="settings-section-icon">✦</span><div><h3>Своя тема</h3><p>Отдельно от готовых шаблонов</p></div></div><button class="settings-link custom-theme-entry" id="open-custom-theme"><span class="custom-color-pair"><i id="custom-bg-dot"></i><i id="custom-accent-dot"></i></span><span><b>Акцент и фон</b><small id="custom-mode-label"></small></span>${courseChevron()}</button><div id="custom-theme-editor" hidden><div class="custom-preview" id="custom-theme-preview"><div class="preview-header"><span>Твоя тема</span><i>●</i></div><div class="preview-lesson"><span>14:20<small>15:50</small></span><div><b>Следующая пара</b><p>Аудитория А-308</p></div></div><div class="preview-nav"><span>⌂</span><span class="preview-selected">▦</span><span>☑</span><span>⚙</span></div></div><div class="color-field"><span><b>Акцентный цвет</b><small>Кнопки, выбранный день и выделения</small></span><button type="button" class="color-swatch" id="custom-accent" aria-haspopup="dialog" aria-label="Выбрать цвет: акцентный цвет"></button><input type="text" id="custom-accent-hex" aria-label="Акцентный цвет HEX" maxlength="7" spellcheck="false"></div><div class="color-field"><span><b>Цвет фона</b><small>Основной фон приложения</small></span><button type="button" class="color-swatch" id="custom-background" aria-haspopup="dialog" aria-label="Выбрать цвет: цвет фона"></button><input type="text" id="custom-background-hex" aria-label="Цвет фона HEX" maxlength="7" spellcheck="false"></div><p class="color-hint" id="custom-color-hint">Яркие оттенки фона смягчаются. Предпросмотр показывает итоговые цвета.</p><div class="custom-editor-actions"><button id="cancel-custom-theme">Отмена</button><button class="primary" id="apply-custom-theme">Применить свою тему</button></div></div></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">${icon('grid')}</span><div><h3>Главный экран</h3><p>Твои карточки и порядок</p></div></div><button class="settings-link" id="settings-edit-home"><span>Настроить карточки</span>${courseChevron()}</button><label class="setting-row"><span>Компактное расписание<small>Меньше отступов в карточках</small></span><input type="checkbox" id="compact"></label></section><section class="settings-about"><b>Орбита <span>2.1.0-beta25</span></b><p>Расписание демонстрационное.<br>Настройки и заметки хранятся на устройстве.</p></section></div>`;
+$('#settings-page').innerHTML=`<div class="settings-layout"><section class="settings-intro"><span class="eyebrow">ТВОЁ ПРОСТРАНСТВО</span><h2>Настройки</h2><p>Пусть приложение выглядит по-твоему.</p></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">${icon('people')}</span><div><h3>Учёба</h3><p>Группа запоминается между запусками</p></div></div><button class="settings-link" id="settings-group"><span>Моя группа</span><b id="settings-group-name"></b>${courseChevron()}</button></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">◈</span><div><h3>Готовые темы</h3><p>Выбери шаблон одним касанием</p></div></div><div id="theme-options" class="preset-grid"></div></section><section class="settings-section custom-theme-section"><div class="settings-section-title"><span class="settings-section-icon">✦</span><div><h3>Своя тема</h3><p>Отдельно от готовых шаблонов</p></div></div><button class="settings-link custom-theme-entry" id="open-custom-theme"><span class="custom-color-pair"><i id="custom-bg-dot"></i><i id="custom-accent-dot"></i></span><span><b>Акцент и фон</b><small id="custom-mode-label"></small></span>${courseChevron()}</button><div id="custom-theme-editor" hidden><div class="custom-preview" id="custom-theme-preview"><div class="preview-header"><span>Твоя тема</span><i>●</i></div><div class="preview-lesson"><span>14:20<small>15:50</small></span><div><b>Следующая пара</b><p>Аудитория А-308</p></div></div><div class="preview-qr-strip"><div class="preview-qr-frame" aria-hidden="true"><i></i><b></b></div><div><b>QR посещения</b><p>Рамка и кнопки в цвете темы</p></div></div><div class="preview-nav"><span>⌂</span><span class="preview-selected">▦</span><span>☑</span><span>⚙</span></div></div><div class="color-field"><span><b>Акцентный цвет</b><small>Кнопки, выбранный день, сканер и выделения</small></span><button type="button" class="color-swatch" id="custom-accent" aria-haspopup="dialog" aria-label="Выбрать цвет: акцентный цвет"></button><input type="text" id="custom-accent-hex" aria-label="Акцентный цвет HEX" maxlength="7" spellcheck="false"></div><div class="color-field"><span><b>Цвет фона</b><small>Основной фон и глубина стекла</small></span><button type="button" class="color-swatch" id="custom-background" aria-haspopup="dialog" aria-label="Выбрать цвет: цвет фона"></button><input type="text" id="custom-background-hex" aria-label="Цвет фона HEX" maxlength="7" spellcheck="false"></div><p class="color-hint" id="custom-color-hint">Оттенки сохраняют насыщенность. Предпросмотр показывает интерфейс и сканер.</p><div class="custom-editor-actions"><button id="cancel-custom-theme">Отмена</button><button class="primary" id="apply-custom-theme">Применить свою тему</button></div></div></section><section class="settings-section"><div class="settings-section-title"><span class="settings-section-icon">${icon('grid')}</span><div><h3>Главный экран</h3><p>Твои карточки и порядок</p></div></div><button class="settings-link" id="settings-edit-home"><span>Настроить карточки</span>${courseChevron()}</button><label class="setting-row"><span>Компактное расписание<small>Меньше отступов в карточках</small></span><input type="checkbox" id="compact"></label></section><section class="settings-about"><b>Орбита <span>2.2.0-beta1</span></b><p>Расписание РТУ МИРЭА, БРС, СДО и посещаемость.<br>Настройки, заметки и работы хранятся на устройстве.</p></section></div>`;
 const glassSettings=document.createElement('div');
 glassSettings.className='appearance-glass-control';
 glassSettings.innerHTML='<label class="setting-row"><span>Эффект стекла</span>'+
- '<select id="glass-effect"><option value="off">Выключено</option><option value="low">Слабое</option>'+
- '<option value="normal">Обычное</option></select></label>'+
+ '<select id="glass-effect"><option value="off">Выключено</option><option value="low">Лёгкое</option>'+
+ '<option value="normal">Стандартное</option><option value="strong">Выраженное</option></select></label>'+
  '<figure class="glass-preview"><figcaption>Предпросмотр стекла</figcaption><div class="glass-sample" aria-hidden="true"><i></i><i></i><span></span></div></figure>';
 $('#theme-options').after(glassSettings);
 $('#glass-effect').onchange=event=>{
@@ -104,15 +147,23 @@ applyTheme=function(){
  applyThemeBeforeAppearance();
  let palette;
  if(state.appearanceMode==='custom')palette=appearancePalette(state.customAppearance.accent,state.customAppearance.background);
- else palette=appearancePalette(document.documentElement.style.getPropertyValue('--accent')||themes[state.theme][1],state.theme==='dark'?'#000000':'#f4f5f9',false);
+ else palette=appearancePalette(document.documentElement.style.getPropertyValue('--accent')||themes[state.theme][1],state.theme==='dark'?'#090b10':'#f4f5f9',false);
  const vars={'--accent':palette.accent,'--bg':palette.background,'--text':palette.text,'--panel':palette.panel,'--line':palette.line,'--muted':palette.muted,'--accent-soft':palette.soft,'--on-accent':palette.onAccent};
  for(const [key,value] of Object.entries(vars)){document.documentElement.style.setProperty(key,value);document.body.style.setProperty(key,value);}
- applyGlass(palette);
+ const glass=applyGlass(palette);
  document.body.classList.toggle('dark-theme',palette.dark);document.body.dataset.appearance=state.appearanceMode;
  document.documentElement.style.colorScheme=palette.dark?'dark':'light';
  document.querySelector('meta[name="theme-color"]').content=palette.background;
  const toggle=$('#theme-toggle');toggle.textContent=palette.dark?'☀':'☾';toggle.setAttribute('aria-label',palette.dark?'Включить светлую тему':'Включить тёмную тему');
- if(window.OrbitaAndroid&&window.OrbitaAndroid.appearance)window.OrbitaAndroid.appearance(palette.background,!palette.dark);
+ if(window.OrbitaAndroid?.appearance)window.OrbitaAndroid.appearance(palette.background,!palette.dark);
+ if(window.OrbitaAndroid?.appearanceTokens){
+  window.OrbitaAndroid.appearanceTokens(JSON.stringify({
+   bg:palette.background,panel:palette.panel,surface:glass.vars['--glass-surface'],
+   chrome:glass.vars['--glass-chrome'],edge:glass.vars['--glass-edge'],
+   text:palette.text,muted:palette.muted,accent:palette.accent,onAccent:palette.onAccent,
+   scannerAccent:palette.scannerAccent||palette.accent,dark:palette.dark,glassMode:glass.mode
+  }));
+ }
  renderPresetChoices();
  if(window.OrbitaAndroid?.launcherIcon)renderLauncherIcon();
 };
@@ -125,9 +176,15 @@ setTheme=function(theme){
 function renderColorDraft(){
  if(!appearanceDraft)return;
  const palette=appearancePalette(appearanceDraft.accent,appearanceDraft.background),preview=$('#custom-theme-preview');
- for(const [key,value] of Object.entries({'--preview-bg':palette.background,'--preview-panel':palette.panel,'--preview-accent':palette.accent,'--preview-text':palette.text,'--preview-muted':palette.muted,'--preview-on-accent':palette.onAccent}))preview.style.setProperty(key,value);
+ const glass=glassPalette(palette,state.glassEffect==='off'?'normal':state.glassEffect);
+ for(const [key,value] of Object.entries({
+  '--preview-bg':palette.background,'--preview-panel':glass['--glass-surface'],
+  '--preview-chrome':glass['--glass-chrome'],'--preview-edge':glass['--glass-edge'],
+  '--preview-accent':palette.accent,'--preview-scanner-accent':palette.scannerAccent||palette.accent,
+  '--preview-text':palette.text,'--preview-muted':palette.muted,'--preview-on-accent':palette.onAccent
+ }))preview.style.setProperty(key,value);
  for(const key of ['accent','background']){$('#custom-'+key).style.setProperty('--swatch',appearanceDraft[key]);$('#custom-'+key+'-hex').value=appearanceDraft[key].toUpperCase();$('#custom-'+key+'-hex').removeAttribute('aria-invalid')}
- $('#apply-custom-theme').disabled=false;$('#custom-color-hint').textContent='Яркие оттенки фона смягчаются. Предпросмотр показывает итоговые цвета.';
+ $('#apply-custom-theme').disabled=false;$('#custom-color-hint').textContent='Оттенки сохраняют насыщенность. Предпросмотр показывает интерфейс и сканер.';
 }
 function openCustomTheme(){
  appearanceDraft={...state.customAppearance};$('#custom-theme-editor').hidden=false;renderColorDraft();renderPresetChoices();

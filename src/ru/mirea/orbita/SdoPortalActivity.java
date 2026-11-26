@@ -45,9 +45,12 @@ public final class SdoPortalActivity extends Activity {
     private int snapshotVersion = -1, stableReads;
     private final java.util.LinkedHashMap<String,org.json.JSONObject> observedFiles=new java.util.LinkedHashMap<>();
     private final java.util.HashSet<String> foundFiles=new java.util.HashSet<>();
+    private final java.util.HashSet<String> retriedUrls=new java.util.HashSet<>();
     private final java.util.ArrayList<SyncPage> retryPages = new java.util.ArrayList<>();
-    private boolean batch;
-    private int surface, foreground, control;
+    private boolean batch, pausedForAuth;
+    private SyncPage pausedSyncPage;
+    private int surface, foreground, control, accent, onAccent, edge, muted;
+    private CustomColors.ThemePalette palette;
     private android.widget.ProgressBar progress;
     private View retry;
     private static final int MAX_SYNC_PAGES = 500;
@@ -60,7 +63,8 @@ public final class SdoPortalActivity extends Activity {
         downloadId = getIntent().getStringExtra("sdoDownloadId");
         if (downloadId == null) downloadId = "";
         if (!downloadId.isEmpty()) setResult(RESULT_CANCELED,new Intent().putExtra("sdoDownloadId",downloadId));
-        batch = automaticSync && "https://online-edu.mirea.ru/my/courses.php".equals(startUrl);
+        batch = automaticSync && ("https://online-edu.mirea.ru/my/courses.php".equals(startUrl)
+            || startUrl.contains("/course/view.php?"));
         if (batch) restoreSyncQueue(getIntent().getStringExtra("sdoResume"));
         if (!SdoPortalLinks.portal(startUrl)) startUrl = SdoPortalLinks.HOME;
         if (Build.VERSION.SDK_INT < 28) { openBrowser(startUrl); finish(); return; }
@@ -73,13 +77,17 @@ public final class SdoPortalActivity extends Activity {
             if (pending.matches("sdo-portal-[0-9]+\\.part")) pendingFile = new File(stagingFolder(), pending);
         }
 
-        boolean dark = (getResources().getConfiguration().uiMode & 0x30) == 0x20;
-        surface = dark ? 0xff202124 : 0xfff5f6f8;
-        foreground = dark ? 0xfff1f3f4 : 0xff202124;
-        control = dark ? 0xff35383f : 0xffe4e8ee;
+        palette = CustomColors.ThemePalette.resolve(getIntent(), getSharedPreferences("orbita", MODE_PRIVATE));
+        surface = palette.bg;
+        foreground = palette.text;
+        control = palette.glassEnabled() ? palette.surface : palette.panel;
+        accent = palette.accent;
+        onAccent = palette.onAccent;
+        edge = palette.edge;
+        muted = palette.muted;
         getWindow().setStatusBarColor(surface);
         getWindow().setNavigationBarColor(surface);
-        getWindow().getDecorView().setSystemUiVisibility(dark ? 0
+        getWindow().getDecorView().setSystemUiVisibility(palette.dark ? 0
             : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
 
         var root = new LinearLayout(this);
@@ -168,32 +176,59 @@ public final class SdoPortalActivity extends Activity {
                         && SdoPortalLinks.bookmark(startUrl).equals(SdoPortalLinks.bookmark(url))
                         && startUrl.contains("/mod/resource/view.php?")) resolveResource(view);
                 bookmark.setEnabled(!mainPageFailed && !SdoPortalLinks.bookmark(url).isEmpty());
+                if (batch && isAuthUrl(url)) {
+                    if (!pausedForAuth) {
+                        pausedForAuth = true;
+                        pausedSyncPage = syncPage;
+                        syncPage = null;
+                    }
+                    portal.setVisibility(View.VISIBLE);
+                    showStatus("Войди в СДО — синхронизация продолжится автоматически.");
+                    return;
+                }
+                if (batch && pausedForAuth && SdoPortalLinks.portal(url) && !isAuthUrl(url)) {
+                    pausedForAuth = false;
+                    if (pausedSyncPage != null) {
+                        syncQueue.addFirst(pausedSyncPage);
+                        pausedSyncPage = null;
+                    }
+                    advanceSync();
+                    return;
+                }
                 if (automaticSync && !mainPageFailed && SdoPortalLinks.portal(url)) {
                     String path = java.net.URI.create(url).getPath();
                     String requested = SdoPortalLinks.bookmark(startUrl);
+                    String currentBookmark = SdoPortalLinks.bookmark(url);
                     boolean validPage = syncPage != null
-                        ? syncPage.url().equals(SdoPortalLinks.bookmark(url))
+                        ? syncPage.url().equals(currentBookmark)
                         : !requested.isEmpty()
-                        ? requested.equals(SdoPortalLinks.bookmark(url))
+                        ? requested.equals(currentBookmark)
                         : "/my/".equals(path) || "/my/courses.php".equals(path);
                     if (validPage) {
                         int version = navigationVersion;
                         showStatus(syncPage == null ? "Обновляем каталог по открытой странице СДО…"
                             : "Курсов: " + foundCourses + " · проверено страниц: " + visited
                             + " · файлов: " + foundFiles.size() + " · осталось: " + (syncQueue.size()+1)
-                            + " · без результата: " + (skipped+retryPages.size()));
-                        view.postDelayed(() -> importVisibleLinks(true,0,version),900);
+                            + " · пропущено: " + (skipped+retryPages.size()));
+                        view.postDelayed(() -> importVisibleLinks(true,0,version),700);
                     }
                 }
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {
-                    showPortalError();
-                    if (batch && syncPage != null) finishSync();
+                if (!request.isForMainFrame()) return;
+                if (batch && syncPage != null) {
+                    handleBatchSubpageError(syncPage);
+                    return;
                 }
+                showPortalError();
             }
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
-                if (request.isForMainFrame()) showPortalError();
+                if (!request.isForMainFrame()) return;
+                if (batch && syncPage != null) {
+                    handleBatchSubpageError(syncPage);
+                    return;
+                }
+                showPortalError();
             }
         });
         portal.setDownloadListener((url, agent, disposition, mime, length) -> {
@@ -228,8 +263,10 @@ public final class SdoPortalActivity extends Activity {
         var background = new android.graphics.drawable.GradientDrawable();
         background.setColor(control);
         background.setCornerRadius(dp(14));
+        background.setStroke(dp(1), edge);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x22000000),background,null));
+            android.content.res.ColorStateList.valueOf(palette != null ? palette.withAlpha(accent, 45) : 0x22000000),
+            background, null));
         button.setPadding(dp(12),0,dp(12),0);
         button.setMinHeight(dp(44));
         button.setTextColor(foreground);
@@ -291,6 +328,25 @@ public final class SdoPortalActivity extends Activity {
                 else download(link,view.getSettings().getUserAgentString(),null);
             });
     }
+    private static boolean isAuthUrl(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("/login/") || lower.contains("sso.mirea.ru") || lower.contains("login.mirea.ru");
+    }
+
+    private void handleBatchSubpageError(SyncPage failed) {
+        if (failed == null) return;
+        if (retriedUrls.add(failed.url())) {
+            syncQueue.addLast(failed);
+        } else {
+            retryPages.add(failed);
+            skipped++;
+        }
+        syncPage = null;
+        mainPageFailed = false;
+        advanceSync();
+    }
+
     private void showPortalError() {
         mainPageFailed = true;
         bookmark.setEnabled(false);
@@ -336,12 +392,16 @@ public final class SdoPortalActivity extends Activity {
               if (location.origin !== 'https://online-edu.mirea.ru' ||
                   (!inside && !attachments && !['/my/','/my/courses.php'].includes(location.pathname))) return '';
               const seen = new Set(), links = [];
+              const mainRegion = document.querySelector('#region-main, #page-content, .course-content, [role="main"]');
               const catalog = !inside && !attachments && document.querySelector('[data-region="courses-view"],[data-region="myoverview"],.block_myoverview');
-              // Moodle's folder tree can be rendered outside the first main region.
-              for (const anchor of (folder ? document : catalog || document).querySelectorAll('a[href]')) {
-                if (links.length >= 100) break;
+              const scope = folder ? document : catalog || mainRegion || document;
+              for (const anchor of scope.querySelectorAll('a[href]')) {
+                if (links.length >= 120) break;
+                if (anchor.closest('nav, header, footer, #nav-drawer, .drawer, .navbar, .breadcrumb')) continue;
                 const folderTree = folder && anchor.closest('.foldertree, [data-region="foldertree"]');
-                const displayed=folderTree || anchor.getClientRects().length && getComputedStyle(anchor).visibility!=='hidden';
+                const insideCourseContent = inside && anchor.closest('.course-content, .section, [data-region="course-content"]');
+                const displayed = folderTree || insideCourseContent
+                  || (anchor.getClientRects().length > 0 && getComputedStyle(anchor).visibility !== 'hidden');
                 if (!displayed && !attachments) continue;
                 let url;
                 try { url = new URL(anchor.href); } catch { continue; }
@@ -349,15 +409,15 @@ public final class SdoPortalActivity extends Activity {
                 const file = (inside || attachments) && /^[/]pluginfile[.]php[/][0-9]+[/](mod_assign[/](introattachment|intro)|mod_folder[/]content|mod_resource[/]content|mod_page[/]content|course[/]section)[/].+/.test(url.pathname);
                 const valid = inside ? /^\\/mod\\/[a-z][a-z0-9_]{0,38}\\/view\\.php$/.test(url.pathname) : url.pathname === '/course/view.php';
                 const ids = url.searchParams.getAll('id');
-                if (!displayed && (!file || !anchor.closest('#intro, [data-region="activity-description"], .foldertree'))) continue;
+                if (!displayed && (!file || !anchor.closest('#intro, [data-region="activity-description"], .foldertree, .submissionstatustable'))) continue;
                 if (!file && (attachments || !valid || ids.length !== 1 || !/^[0-9]{1,15}$/.test(ids[0]))) continue;
                 const href = url.origin + url.pathname + (file ? '' : '?id=' + ids[0]);
                 let filename='';
                 if(file)try{filename=decodeURIComponent(url.pathname.split('/').pop())}catch{}
-                const title = (anchor.innerText || anchor.getAttribute('aria-label') || (file ? anchor.textContent : '') || filename || '').trim().slice(0,180);
+                const title = (anchor.textContent || anchor.getAttribute('aria-label') || filename || '').replace(/\\s+/g,' ').trim().slice(0,180);
                 if (!title || seen.has(href)) continue;
                 seen.add(href);
-                const section = (anchor.closest('li.section,[data-sectionid]')?.querySelector('h2,h3,h4')?.innerText || '').trim().slice(0,100);
+                const section = (anchor.closest('li.section,[data-sectionid]')?.querySelector('h2,h3,h4')?.textContent || '').replace(/\\s+/g,' ').trim().slice(0,100);
                 links.push({url:href,title,section});
               }
               const assignment = location.pathname === '/mod/assign/view.php'
@@ -377,25 +437,33 @@ public final class SdoPortalActivity extends Activity {
                   });
                   window.__orbitaAttachmentObserver.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['href']});
                 }
-                if(window.__orbitaAttachmentChanged!==undefined && performance.now()-window.__orbitaAttachmentChanged<1200)
+                if(window.__orbitaAttachmentChanged!==undefined && performance.now()-window.__orbitaAttachmentChanged<900)
                   links.push({settling:true});
               }
+              const contentReady = document.readyState === 'complete'
+                && !!(folder ? document.querySelector('.foldertree, [data-region="foldertree"], #region-main .box, #region-main')
+                  : inside ? document.querySelector('.course-content, #region-main')
+                  : document.querySelector('#region-main, [data-region="courses-view"]'));
+              if (contentReady) links.push({emptyConfirmed:true});
               return links;
             })()
             """;
         portal.evaluateJavascript(script, raw -> {
-            if (isFinishing() || isDestroyed() || version != navigationVersion || !page.equals(portal.getUrl())
-                    || auto && (!automaticSync || syncPage!=scannedPage)) return;
+            String currentBookmark = SdoPortalLinks.bookmark(portal.getUrl());
+            if (isFinishing() || isDestroyed() || version != navigationVersion
+                    || (!page.equals(portal.getUrl()) && !course.equals(currentBookmark))
+                    || auto && (!automaticSync || syncPage!=scannedPage || pausedForAuth)) return;
             try {
                 var rawLinks = new org.json.JSONArray(raw);
                 var links = new org.json.JSONArray();
                 var seen = new java.util.HashSet<String>();
                 String description="";
-                boolean settling=false;
-                for (int i=0;i<Math.min(102,rawLinks.length());i++) {
+                boolean settling=false, emptyConfirmed=false;
+                for (int i=0;i<Math.min(125,rawLinks.length());i++) {
                     var item = rawLinks.optJSONObject(i);
                     if (item==null) continue;
                     if (item.optBoolean("settling")) { settling=true; continue; }
+                    if (item.optBoolean("emptyConfirmed")) { emptyConfirmed=true; continue; }
                     if (path.equals("/mod/assign/view.php") && item.has("description")) {
                         description=limited(item.optString("description"),1000);
                         continue;
@@ -412,7 +480,7 @@ public final class SdoPortalActivity extends Activity {
                     if(attachments){
                         for(int i=0;i<links.length();i++){
                             var item=links.getJSONObject(i);
-                            if(observedFiles.size()<100)observedFiles.putIfAbsent(item.getString("url"),item);
+                            if(observedFiles.size()<120)observedFiles.putIfAbsent(item.getString("url"),item);
                         }
                         links=new org.json.JSONArray(new java.util.ArrayList<>(observedFiles.values()));
                     }
@@ -421,35 +489,41 @@ public final class SdoPortalActivity extends Activity {
                     stableReads=stable?stableReads+1:0;
                     snapshotVersion=version;
                     previousSnapshot=snapshot;
-                    if (attempt<8 && (links.length()==0 || stableReads<2 || settling || attachments&&attempt<3)) {
-                        portal.postDelayed(() -> importVisibleLinks(true,attempt+1,version),750);
+                    boolean settledEmpty = emptyConfirmed && !settling && attempt >= 2 && links.length() == 0;
+                    if (!settledEmpty && attempt<8 && (links.length()==0 || stableReads<2 || settling || (attachments && attempt<2))) {
+                        portal.postDelayed(() -> importVisibleLinks(true,attempt+1,version),650);
                         return;
                     }
-                    if (batch && syncPage!=null && links.length()==0 && (description.isEmpty()||settling)) retryPages.add(syncPage);
+                    if (batch && syncPage!=null && links.length()==0 && ((description.isEmpty() && !emptyConfirmed) || settling)) {
+                        retryPages.add(syncPage);
+                    }
                 }
                 if (links.length()==0 && description.isEmpty() && !(auto && syncPage != null)) {
                     showStatus("На странице пока нет видимых ссылок. Проверь вход и фильтры СДО.");
+                    if (auto && batch && syncPage == null && emptyConfirmed) advanceSync();
                     return;
                 }
                 var payload = new org.json.JSONObject().put("course",inside?course:"").put("title",limited(portal.getTitle(),180)).put("links",links);
                 if (attachments) payload.put("parent",course);
+                if (attachments && links.length()==0 && emptyConfirmed) payload.put("empty",true);
                 if (!description.isEmpty()) payload.put("description",description);
                 if (auto && batch) {
-                    if (syncPage == null) {
+                    if (syncPage == null && !inside) {
                         if (!appendSyncResult(payload)) return;
                         for (int i=0;i<links.length();i++) {
                             String url=links.getJSONObject(i).getString("url");
                             enqueueSync(url,url,false);
                         }
                     } else if (attachments) {
-                        payload.put("course",syncPage.course()).put("parent",syncPage.url());
+                        payload.put("course",syncPage != null ? syncPage.course() : course).put("parent",syncPage != null ? syncPage.url() : course);
                         if (!appendSyncResult(payload)) return;
                     } else {
                         if (!appendSyncResult(payload)) return;
+                        String parentCourse = syncPage != null ? syncPage.course() : course;
                         for (int i=links.length()-1;i>=0;i--) {
                             String url=links.getJSONObject(i).getString("url");
                             if (url.contains("/mod/assign/view.php?") || url.contains("/mod/folder/view.php?") || url.contains("/mod/page/view.php?")) {
-                                enqueueSync(url,syncPage.course(),true);
+                                enqueueSync(url,parentCourse,true);
                             }
                         }
                     }
@@ -507,15 +581,18 @@ public final class SdoPortalActivity extends Activity {
             if (!automaticSync || isFinishing() || syncPage != next) return;
             portal.loadUrl(next.url());
             portal.postDelayed(() -> {
-                if (!automaticSync || isFinishing() || syncPage != next) return;
-                if (!SdoPortalLinks.portal(portal.getUrl()) || portal.getUrl().contains("/login/")) {
-                    finishSync();
+                if (!automaticSync || isFinishing() || syncPage != next || pausedForAuth) return;
+                if (!SdoPortalLinks.portal(portal.getUrl()) || isAuthUrl(portal.getUrl())) {
+                    pausedForAuth = true;
+                    pausedSyncPage = next;
+                    portal.setVisibility(View.VISIBLE);
+                    showStatus("Войди в СДО — синхронизация продолжится автоматически.");
                     return;
                 }
                 retryPages.add(next);
                 advanceSync();
             },22000);
-        },600);
+        },450);
     }
 
     private void finishSync() {
@@ -548,7 +625,7 @@ public final class SdoPortalActivity extends Activity {
     }
 
     private void restoreSyncQueue(String json) {
-        if (json==null || json.length()>100000) return;
+        if (json==null || json.length()>500000) return;
         try {
             var pages=new org.json.JSONArray(json);
             for(int i=0;i<Math.min(500,pages.length());i++){

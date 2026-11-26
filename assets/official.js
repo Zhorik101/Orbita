@@ -24,7 +24,7 @@ function officialUnfilteredLessons(target,date){
  let expanded=expandedCalendars.get(parseKey);
  if(!expanded||expanded.updated!==cache.updated){
   const from=new Date(date.getFullYear(),date.getMonth()-1,1,12),to=new Date(date.getFullYear(),date.getMonth()+2,0,12);
-  try{expanded={updated:cache.updated,days:expandOfficialCalendar(cache.raw,dateKey(from),dateKey(to))};expandedCalendars.set(parseKey,expanded)}catch(error){officialError='Не удалось прочитать календарь МИРЭА';return[]}
+  try{expanded={updated:cache.updated,days:expandOfficialCalendar(cache.raw,dateKey(from),dateKey(to))};expandedCalendars.set(parseKey,expanded);if(expandedCalendars.size>12){const oldest=expandedCalendars.keys().next().value;if(oldest!==undefined)expandedCalendars.delete(oldest)}}catch(error){officialError='Не удалось прочитать календарь МИРЭА';return[]}
  }
  return expanded.days[dateKey(date)]||[];
 }
@@ -41,11 +41,24 @@ function cacheOfficial(target,raw){
 }
 async function loadOfficial(target,force=false){
  if(!target)return;const sequence=++officialLoadSequence;officialBusy=true;officialError='';officialStale=false;renderPairs();
- const cached=officialCache[calendarKey(target)];
+ const key=calendarKey(target),cached=officialCache[key];
+ let unchanged=false;
  try{
-  if(force||!cached||Date.now()-cached.updated>300000){const raw=await officialRequest('ical',target.id,target.target);expandOfficialCalendar(raw,dateKey(pairsMonday(pairsDate)),dateKey(new Date(pairsDate.getFullYear(),pairsDate.getMonth()+1,0)));cacheOfficial(target,raw)}
+  if(force||!cached||Date.now()-cached.updated>300000){
+   const raw=await officialRequest('ical',target.id,target.target);
+   if(cached?.raw===raw&&cached.title===target.title){
+    cached.updated=Date.now();
+    try{localStorage.setItem('orbitaOfficialCache',JSON.stringify(officialCache))}catch{}
+    unchanged=state.widgetGroupKey===key&&state.widgetDate===moscowParts(new Date()).date;
+   }else{
+    expandOfficialCalendar(raw,dateKey(pairsMonday(pairsDate)),dateKey(new Date(pairsDate.getFullYear(),pairsDate.getMonth()+1,0)));
+    cacheOfficial(target,raw);
+   }
+  }else{
+   unchanged=state.widgetGroupKey===key&&state.widgetDate===moscowParts(new Date()).date;
+  }
  }catch(error){if(sequence===officialLoadSequence){officialError='Не удалось обновить расписание. '+error.message;officialStale=!!cached}}
- finally{if(sequence===officialLoadSequence){officialBusy=false;renderPairs();renderSchedule();updateOfficialHome();syncWidgetLessons()}}
+ finally{if(sequence===officialLoadSequence){officialBusy=false;renderPairs();renderSchedule();updateOfficialHome();if(!unchanged)syncWidgetLessons()}}
  return sequence===officialLoadSequence?{ok:!officialError,error:officialError}:{ok:false,error:'Расписание обновлялось другим запросом. Повтори проверку.'};
 }
 function syncWidgetLessons(){
@@ -159,7 +172,7 @@ $$('.campus-heading p').forEach(el=>el.textContent='Учебный кампус 
 renderPairs();renderSchedule();updateOfficialHome();
 async function initializeOfficial(){
  const current=currentOfficialTarget();
- if(current){await loadOfficial(current,true);return}
+ if(current){await loadOfficial(current,false);return}
  const name=state.group;
  if(!name)return;
  // Some older installs have only a saved group name. A late lookup must
