@@ -394,7 +394,7 @@ public final class SdoPortalActivity extends Activity {
               const seen = new Set(), links = [];
               const mainRegion = document.querySelector('#region-main, #page-content, .course-content, [role="main"]');
               const catalog = !inside && !attachments && document.querySelector('[data-region="courses-view"],[data-region="myoverview"],.block_myoverview');
-              const scope = folder ? document : catalog || mainRegion || document;
+              const scope = attachments ? document : catalog || mainRegion || document;
               for (const anchor of scope.querySelectorAll('a[href]')) {
                 if (links.length >= 120) break;
                 if (anchor.closest('nav, header, footer, #nav-drawer, .drawer, .navbar, .breadcrumb')) continue;
@@ -425,7 +425,7 @@ public final class SdoPortalActivity extends Activity {
               const description = assignment?.innerText?.trim();
               if (description) links.push({description:description.slice(0,1000)});
               if (attachments && typeof MutationObserver==='function') {
-                const root=document.querySelector('#region-main')||document.body;
+                const root=document.body;
                 if(root && window.__orbitaAttachmentRoot!==root){
                   window.__orbitaAttachmentObserver?.disconnect();
                   window.__orbitaAttachmentRoot=root;

@@ -64,7 +64,7 @@ const {chromium}=require('playwright');
   await page.getByRole('button',{name:'Сохранить запись'}).click();
   assert.match(await page.locator('#sdo-content').innerText(),/Тема 1/);
   await page.getByRole('button',{name:/Подготовить практику 1/}).click();
-  await page.getByRole('button',{name:'Создать личную задачу'}).click();
+  await page.getByRole('button',{name:'Создать задачу с материалами'}).click();
   assert.equal(await page.locator('#work-custom-title').inputValue(),'Подготовить практику 1');
   await page.locator('#save-work-template').click();
   assert.equal(await page.evaluate(()=>state.tasks.filter(row=>row.text==='Подготовить практику 1').length),1);
