@@ -52,7 +52,7 @@ const {chromium}=require('playwright');
    window.orbitaMireaDailyMarks(window.dayQueries.at(-1).id,{error:'network'});
   });
   assert.match(await history.innerText(),/Проверено 1 из 6 дат · получено записей: 3 · ошибок: 1/);
-  assert.match(await history.innerText(),/Неизвестный статус: 1/);
+  assert.match(await history.innerText(),/Статус не подтверждён Пульсом: 1/);
   assert.match(await history.innerText(),/Подгруппа не указана/);
   assert.match(await history.innerText(),/Иванова Анна/);
   assert.match(await history.innerText(),/Моя подгруппа 1/);
