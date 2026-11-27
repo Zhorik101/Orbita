@@ -56,6 +56,16 @@ const {chromium}=require('playwright');
   assert.match(await history.innerText(),/Подгруппа не указана/);
   assert.match(await history.innerText(),/Иванова Анна/);
   assert.match(await history.innerText(),/Моя подгруппа 1/);
+  for(const mode of ['off','low','normal','strong']){
+   const colors=await history.evaluate((root,mode)=>{
+    const original=document.body.dataset.glass;
+    document.body.dataset.glass=mode;
+    const colors=['present','absent','unknown'].map(status=>getComputedStyle(root.querySelector('.attendance-row.'+status)).backgroundColor);
+    if(original===undefined)delete document.body.dataset.glass;else document.body.dataset.glass=original;
+    return colors;
+   },mode);
+   assert.equal(new Set(colors).size,3,mode+' keeps attendance statuses distinct');
+  }
   const results=await page.evaluate(()=>{
    const original=officialUnfilteredLessons;
    const start=Date.parse('2026-11-10T09:00:00+03:00')/1000;

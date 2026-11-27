@@ -229,8 +229,8 @@ body[data-glass]:not([data-glass="off"]) :is(
   border: 1px solid var(--glass-edge) !important;
   color: var(--glass-text);
   box-shadow: inset 0 1.5px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-rim-bottom, transparent), 0 14px 34px var(--glass-shadow, rgba(0,0,0,0.22));
-  -webkit-backdrop-filter: blur(var(--glass-card-blur, var(--glass-blur))) saturate(190%) brightness(var(--glass-brightness, 1.06));
-  backdrop-filter: blur(var(--glass-card-blur, var(--glass-blur))) saturate(190%) brightness(var(--glass-brightness, 1.06));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   --muted: var(--glass-muted);
 }
 body[data-glass]:not([data-glass="off"]) :is(
@@ -241,7 +241,7 @@ body[data-glass]:not([data-glass="off"]) :is(
   border-bottom: 1px solid var(--glass-edge);
 }
 body[data-glass]:not([data-glass="off"]) :is(
-  .lesson, .course-score-categories span, .attendance-row, .home-qr-action, .discipline-tabs
+  .lesson, .course-score-categories span, .home-qr-action, .discipline-tabs
 ) {
   background-color: var(--glass-inner) !important;
   background-image: linear-gradient(135deg, rgba(255,255,255,0.12), transparent) !important;
@@ -253,8 +253,8 @@ body[data-glass]:not([data-glass="off"]) .mobile-nav {
   border: 1px solid var(--glass-edge) !important;
   color: var(--glass-text);
   box-shadow: inset 0 1.5px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-rim-bottom, transparent), 0 18px 42px var(--glass-shadow, rgba(0,0,0,0.34));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(var(--glass-brightness, 1.10));
-  backdrop-filter: blur(var(--glass-blur)) saturate(210%) brightness(var(--glass-brightness, 1.10));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(125%) brightness(var(--glass-brightness, 1.10));
+  backdrop-filter: blur(var(--glass-blur)) saturate(125%) brightness(var(--glass-brightness, 1.10));
   --muted: var(--glass-muted);
 }
 .unified-ui .schedule-panel {
@@ -322,13 +322,13 @@ body:has(dialog#modal[open]) .mobile-nav {
   pointer-events: none;
 }
 body[data-glass]:not([data-glass="off"]) :is(dialog#modal, dialog#orbita-welcome) {
-  background-color: color-mix(in srgb, var(--glass-surface-strong, var(--glass-chrome)) 76%, var(--glass-solid, var(--panel))) !important;
+  background-color: color-mix(in srgb, var(--glass-surface-strong, var(--glass-chrome)) 56%, var(--glass-solid, var(--panel))) !important;
   background-image: var(--glass-sheen-grad) !important;
   border: 1px solid var(--glass-edge) !important;
   color: var(--glass-text);
   box-shadow: inset 0 1.5px 0 var(--glass-highlight), 0 28px 84px rgba(0, 0, 0, 0.52);
-  -webkit-backdrop-filter: blur(var(--glass-dialog-blur)) saturate(190%) brightness(var(--glass-brightness, 1.06));
-  backdrop-filter: blur(var(--glass-dialog-blur)) saturate(190%) brightness(var(--glass-brightness, 1.06));
+  -webkit-backdrop-filter: blur(var(--glass-dialog-blur)) saturate(120%);
+  backdrop-filter: blur(var(--glass-dialog-blur)) saturate(120%);
 }
 .unified-ui dialog::backdrop {
   background: rgba(6, 8, 16, 0.56);
@@ -355,4 +355,32 @@ body[data-glass]:not([data-glass="off"]) :is(
   ) {
     background: var(--glass-solid,var(--panel)) !important;
   }
+}
+
+body {
+  --attendance-present: #137346;
+  --attendance-absent: #a82539;
+  --attendance-excused: #805600;
+}
+body.dark-theme {
+  --attendance-present: #91e9b3;
+  --attendance-absent: #ffabb4;
+  --attendance-excused: #ffda85;
+}
+:is(.attendance-row,.pair-attendance).present { --attendance-color:var(--attendance-present); }
+:is(.attendance-row,.pair-attendance).absent { --attendance-color:var(--attendance-absent); }
+:is(.attendance-row,.pair-attendance).excused { --attendance-color:var(--attendance-excused); }
+:is(.attendance-row,.pair-attendance):is(.present,.absent,.excused) {
+  background:color-mix(in srgb,var(--attendance-color) 20%,var(--glass-solid,var(--panel)));
+  box-shadow:inset 3px 0 var(--attendance-color);
+}
+.attendance-row:is(.present,.absent,.excused) > b { color:var(--attendance-color); }
+body[data-glass]:not([data-glass="off"]) #modal > form .close {
+  background:var(--glass-inner);
+  color:var(--glass-text);
+  border:1px solid var(--glass-edge);
+}
+#sdo-course-tab:focus-visible {
+  outline:2px solid var(--glass-accent-text,var(--accent));
+  outline-offset:2px;
 }

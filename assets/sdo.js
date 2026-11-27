@@ -234,7 +234,7 @@ function paintSdo(){
    <label class="control-field">Раздел <select id="sdo-course-tab">${sdoOptions(views,sdoCourseTab)}</select></label></section>
    ${sdoCourseTab==='progress'?'<p>Оценки и статусы проверки открываются в СДО.</p>':
     groupedSdoItems(items)||'<p>В этом разделе пока нет сохранённых записей.</p>'}`;
-  $('#sdo-course-tab').onchange=event=>{sdoCourseTab=event.target.value;paintSdo();$('#sdo-course-tab').focus()};
+  $('#sdo-course-tab').onchange=event=>{const keyboard=event.target.matches(':focus-visible');sdoCourseTab=event.target.value;paintSdo();if(keyboard)$('#sdo-course-tab').focus({preventScroll:true})};
   $('#sdo-edit-course').onclick=()=>editSdoItem(course);
   $('#sdo-sync-course')?.addEventListener('click',()=>window.OrbitaAndroid.syncSdoPortal(course.url));
   const fileButton=$('#sdo-import');

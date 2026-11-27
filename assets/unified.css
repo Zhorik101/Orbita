@@ -1,10 +1,10 @@
 :root{--system-top:env(safe-area-inset-top,0px);--system-bottom:env(safe-area-inset-bottom,0px);--keyboard-inset:0px;--chrome-progress:0;--chrome-tint:.07;--glass-rgb:0,0,0;--accent-rgb:169,196,255}.unified-ui{--surface-radius:26px;--control-radius:15px}
-body[data-glass]:not([data-glass="off"])::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle 52vmax at 12% 10%,color-mix(in srgb,var(--glass-orb-1,var(--accent)) 46%,transparent),transparent 62%),radial-gradient(circle 48vmax at 90% 34%,color-mix(in srgb,var(--glass-orb-2,var(--accent)) 36%,transparent),transparent 60%),radial-gradient(circle 54vmax at 42% 92%,color-mix(in srgb,var(--glass-orb-3,var(--accent)) 38%,transparent),transparent 64%);opacity:.88}
-body[data-glass]:not([data-glass="off"])::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:linear-gradient(125deg,rgba(var(--accent-rgb),.10) 0%,transparent 42%,rgba(var(--accent-rgb),.08) 100%);opacity:.75}
+body[data-glass]:not([data-glass="off"])::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle 52vmax at 12% 10%,color-mix(in srgb,var(--glass-orb-1,var(--accent)) 46%,transparent),transparent 62%),radial-gradient(circle 48vmax at 90% 34%,color-mix(in srgb,var(--glass-orb-2,var(--accent)) 36%,transparent),transparent 60%),radial-gradient(circle 54vmax at 42% 92%,color-mix(in srgb,var(--glass-orb-3,var(--accent)) 38%,transparent),transparent 64%);opacity:.54}
+body[data-glass]:not([data-glass="off"])::after{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:linear-gradient(125deg,rgba(var(--accent-rgb),.10) 0%,transparent 42%,rgba(var(--accent-rgb),.08) 100%);opacity:.40}
 body[data-glass="low"]::before{opacity:.42}
 body[data-glass="low"]::after{opacity:.35}
-body[data-glass="strong"]::before{opacity:1}
-body[data-glass="strong"]::after{opacity:1}
+body[data-glass="strong"]::before{opacity:.72}
+body[data-glass="strong"]::after{opacity:.55}
 .unified-ui .shell{position:relative;z-index:1}
 .unified-ui .sidebar{z-index:10}
 .unified-ui header{position:relative;z-index:2}
