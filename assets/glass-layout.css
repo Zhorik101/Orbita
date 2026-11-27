@@ -52,7 +52,8 @@ body[data-glass]:not([data-glass="off"]) :is(
   width: 100%;
   margin: 0 0 9px;
   padding: 0;
-  background: transparent;
+  border: 0 !important;
+  background: transparent !important;
 }
 .reference-ui #mini-grid .mini-tile-top > i {
   width: 34px !important;
@@ -162,16 +163,19 @@ body[data-glass]:not([data-glass="off"]) :is(
   border-radius: 16px;
   background: radial-gradient(circle at 22% 50%, color-mix(in srgb, var(--glass-orb-1, var(--accent)) 45%, transparent), transparent 62%), radial-gradient(circle at 78% 50%, color-mix(in srgb, var(--glass-orb-2, var(--accent)) 42%, transparent), transparent 62%), var(--bg);
 }
-.glass-sample i { position: absolute; top: 10px; left: 24px; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff6, var(--glass-orb-1, var(--accent))); }
-.glass-sample i:nth-child(2) { top: auto; bottom: 8px; left: auto; right: 28px; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff5, var(--glass-orb-2, var(--accent))); }
+.glass-sample i { position: absolute; top: 10px; left: 26px; width: 48px; height: 48px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff6, var(--glass-orb-1, var(--accent))); }
+.glass-sample i:nth-child(2) { top: auto; bottom: 8px; left: auto; right: 26px; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff5, var(--glass-orb-2, var(--accent))); }
 .glass-sample span {
-  position: absolute; inset: 10px 44px;
-  border-radius: 14px; border: 1px solid var(--glass-edge);
-  background-color: var(--glass-chrome);
+  position: absolute;
+  inset: 12px 0;
+  width: min(46%, 152px);
+  margin-inline: auto;
+  border-radius: 14px; border: 1px solid var(--glass-edge, var(--line));
+  background-color: var(--glass-chrome, var(--panel));
   background-image: var(--glass-sheen-grad);
-  box-shadow: inset 0 1.5px 0 var(--glass-highlight), 0 8px 20px rgba(0,0,0,0.18);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(200%);
-  backdrop-filter: blur(var(--glass-blur)) saturate(200%);
+  box-shadow: inset 0 1.5px 0 var(--glass-highlight, transparent), 0 8px 20px rgba(0,0,0,0.18);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 0px)) saturate(200%);
+  backdrop-filter: blur(var(--glass-blur, 0px)) saturate(200%);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-sample span { background: var(--glass-solid); }
@@ -220,10 +224,25 @@ body[data-glass]:not([data-glass="off"]) :is(
 .reference-ui .unified-dialog-body { padding: 16px 19px 20px; }
 .reference-ui .attendance-row { font-size: 14px; }
 .reference-ui #modal {
-  max-height: calc(100dvh - 24px - var(--system-top) - var(--system-bottom));
+  max-height: min(80dvh, calc(100dvh - 48px - var(--system-top, 0px) - var(--system-bottom, 0px)));
   overscroll-behavior: contain;
 }
 .reference-ui.keyboard-open #modal { max-height: 75dvh; }
+.unified-ui #modal:has(.unified-dialog-heading) { overflow: hidden; }
+.unified-ui #modal:has(.unified-dialog-heading) #modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: min(80dvh, calc(100dvh - 48px - var(--system-top, 0px) - var(--system-bottom, 0px)));
+}
+.unified-ui.keyboard-open #modal:has(.unified-dialog-heading) #modal-content {
+  max-height: 75dvh;
+}
+.unified-ui #modal:has(.unified-dialog-heading) .unified-dialog-heading { flex: none; }
+.unified-ui #modal:has(.unified-dialog-heading) .unified-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 
 @media (max-width: 393px) {
   .reference-ui .pairs-heading { align-items: center; gap: 8px; }

@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const sdoModelSource = fs.readFileSync(new URL('../assets/sdo-model.js', 'file://' + __filename), 'utf8');
 const appearanceSource = fs.readFileSync(new URL('../assets/appearance.js', 'file://' + __filename), 'utf8');
 const integrationsSource = fs.readFileSync(new URL('../assets/study-integrations.js', 'file://' + __filename), 'utf8');
+const workflowSource = fs.readFileSync(new URL('../assets/study-workflow.js', 'file://' + __filename), 'utf8');
 
 // 1. Test sdo-model scannedEmpty persistence
 {
@@ -97,6 +98,30 @@ const integrationsSource = fs.readFileSync(new URL('../assets/study-integrations
  assert(!out.includes('evil.example'));
  assert(out.includes('online-edu.mirea.ru/mod/assign/view.php?id=9'));
  assert(out.includes('защите'));
+}
+
+// 4. Test inferredAttendanceSubgroup deduplicates colliding opposing-subgroup entries
+{
+ const fnCode = workflowSource.slice(
+  workflowSource.indexOf('function inferredAttendanceSubgroup('),
+  workflowSource.indexOf('function attendanceSubgroupNotice(')
+ );
+ const ctx = vm.createContext({});
+ vm.runInContext(fnCode, ctx);
+ assert.equal(ctx.inferredAttendanceSubgroup([
+  { start: 1700000000, type: 3, subgroup: '1' },
+  { start: 1700000000, type: 1, subgroup: '2' },
+  { start: 1700604800, type: 3, subgroup: '1' },
+  { start: 1700604800, type: 1, subgroup: '2' }
+ ]), '1');
+ assert.equal(ctx.inferredAttendanceSubgroup([
+  { start: 1700000000, type: 3, subgroup: '1' },
+  { start: 1700000000, type: 3, subgroup: '2' }
+ ]), '');
+ assert.equal(ctx.inferredAttendanceSubgroup([
+  { start: 1700000000, type: 3, subgroup: '1' },
+  { start: 1700604800, type: 1, subgroup: '1' }
+ ]), '');
 }
 
 console.log('PASS Orbita 2.2 glass contrast, saturation preservation, scannedEmpty and AI prompt sanitization');

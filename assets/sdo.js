@@ -264,7 +264,7 @@ function paintSdo(){
    <label class="control-field">Раздел <select id="sdo-mode">${sdoOptions({courses:'Мои курсы',favorites:'Избранное',assignments:'Задания СДО',materials:'Мои материалы',recent:'Недавние импорты'},sdoMode)}</select></label>
    <label class="control-field">Сортировка <select id="sdo-sort">${sdoOptions({title:'По названию',recent:'По дате добавления'},sdoSort)}</select></label>
    ${context?'':`<label class="control-field">Дисциплина <select id="sdo-subject"><option value="">Все дисциплины</option>${subjects.map((name,index)=>`<option value="${index}"${name===sdoSubject?' selected':''}>${safe(name)}</option>`).join('')}</select></label>`}
-   <label class="control-field">Поиск <input type="search" id="sdo-query" maxlength="160" value="${safe(sdoQuery)}"></label>
+   <label class="control-field">Поиск <input type="search" id="sdo-query" maxlength="160" placeholder="Название курса или материала" value="${safe(sdoQuery)}"></label>
    </div></section><div id="sdo-items"></div>`;
   const list=()=>{
    const query=sdoQuery.toLocaleLowerCase('ru').trim();

@@ -352,14 +352,28 @@ function selectedAttendanceSubgroup(){
  const value=state.subgroups?.[calendarKey(group)];
  return /^\d{1,2}$/.test(value||'')?String(Number(value)):'';
 }
+function inferredAttendanceSubgroup(rows){
+ const byStart=new Map(),all=new Set(),positive=new Set();
+ let collision=false;
+ for(const row of rows||[]){
+  if(!row?.subgroup)continue;
+  all.add(row.subgroup);
+  if(row.type===3||row.type===2)positive.add(row.subgroup);
+  const atTime=byStart.get(row.start)||new Set();
+  atTime.add(row.subgroup);
+  if(atTime.size>1)collision=true;
+  byStart.set(row.start,atTime);
+ }
+ return collision&&all.size>1&&positive.size===1?[...positive][0]:'';
+}
 function attendanceForSubgroup(rows,subgroup){
  return rows.filter(row=>row.variantVisible!==false&&(!subgroup||!row.subgroup||row.subgroup===subgroup));
 }
-function attendanceSubgroupNotice(rows,subgroup){
+function attendanceSubgroupNotice(rows,subgroup,autoDetected=false){
  const variant=rows.some(row=>row.variantVisible===true);
  if(!subgroup)return variant?'<p>Учтён выбранный вариант пары из настроек подгруппы.</p>':'';
  const unknown=rows.filter(row=>!row.subgroup&&!row.variantVisible).length;
- return `<p>Подгруппа ${subgroup}${unknown?' · записей без подгруппы: '+unknown:''}</p>`;
+ return `<p>${autoDetected?'Автовыбор: подгруппа ':'Подгруппа '}${subgroup}${unknown?' · записей без подгруппы: '+unknown:''}</p>`;
 }
 function attendanceLessonDetails(rows,name){
  const target=state.pinnedGroup||state.officialGroup;
@@ -412,7 +426,22 @@ function attendanceCountsHtml(rows,checked){
 }
 function paintAttendanceDialog(){
  const box=$('#course-attendance-content'),{id,filter}=attendanceDialog,info=attendanceByCourse.get(id);
+ function updateSubgroupSelect(subgroups,explicitSubgroup,autoSubgroup){
+  const wrap=$('#attendance-subgroup-wrap'),select=$('#attendance-subgroup-filter');
+  if(!wrap||!select)return;
+  if(subgroups.length<2){wrap.hidden=true;return}
+  wrap.hidden=false;
+  const activeAuto=explicitSubgroup||autoSubgroup;
+  const autoLabel=activeAuto?`Авто (Подгруппа ${activeAuto})`:'Все подгруппы';
+  const current=attendanceDialog.subgroup||'auto';
+  const options=[`<option value="auto">${safe(autoLabel)}</option>`,'<option value="all">Все подгруппы</option>',
+   ...subgroups.map(value=>`<option value="${safe(value)}">Подгруппа ${safe(value)}</option>`)];
+  const nextHtml=options.join('');
+  if(select.dataset.opts!==nextHtml){select.innerHTML=nextHtml;select.dataset.opts=nextHtml}
+  select.value=current==='auto'||current==='all'||subgroups.includes(current)?current:'auto';
+ }
  if(!info){
+  $('#attendance-subgroup-wrap')&&($('#attendance-subgroup-wrap').hidden=true);
   box.innerHTML='<p>Загружаем посещения…</p>';
   if(attendanceDialog.daily)paintRecentCourseAttendance(box);
   return;
@@ -420,17 +449,26 @@ function paintAttendanceDialog(){
  const scope='<p>Все доступные отметки по дисциплине. Они могут относиться к нескольким семестрам.</p>';
  const refresh='<button type="button" id="retry-course-attendance">'+(info.error==='login'?'Войти':info.error||info.partial?'Повторить':'Обновить')+'</button>';
  if(info.error){
+  updateSubgroupSelect([], '', '');
   const message={login:'Войди в МИРЭА, чтобы посмотреть посещения.',timeout:'МИРЭА не ответила вовремя.',
    format:'Не удалось разобрать журнал МИРЭА.',journals:'МИРЭА не вернула доступные журналы.'};
   box.innerHTML='<p>'+(message[info.error]||'Не удалось загрузить посещения.')+'</p>'+refresh;
  }else if(info.summaries?.length){
+  updateSubgroupSelect([], '', '');
   box.innerHTML=scope+(selectedAttendanceSubgroup()?'<p>Сводка Пульса без разбивки по подгруппам.</p>':'')+'<p>Пульс вернул сводку. Подробные отметки по датам недоступны.</p><p>'+safe(window.disciplineUpdated?.(info.updated)||'')+'</p>'+refresh+
    info.summaries.map((row,index)=>`<p>Журнал ${index+1} · Присутствий: ${row.present} · Пропусков: ${row.absent} · По уважительной причине: ${row.excused} · Всего занятий: ${row.total}</p>`).join('');
  }else if(!info.total){
+  updateSubgroupSelect([], '', '');
   box.innerHTML=scope+'<p>МИРЭА не вернула отметок по предмету в доступных журналах.</p>'+refresh;
  }else{
-  const subgroup=selectedAttendanceSubgroup(),rows=attendanceForSubgroup(attendanceLessonDetails(info.entries,attendanceDialog.name),subgroup);
-  box.innerHTML=`${scope}${attendanceSubgroupNotice(rows,subgroup)}<p>Источник: журнал дисциплины Пульса</p>
+  const detailed=attendanceLessonDetails(info.entries,attendanceDialog.name);
+  const subgroups=[...new Set(detailed.map(row=>row.subgroup).filter(Boolean))].sort((a,b)=>Number(a)-Number(b)||a.localeCompare(b,'ru'));
+  const explicit=selectedAttendanceSubgroup(),autoSubgroup=explicit?'':inferredAttendanceSubgroup(detailed);
+  updateSubgroupSelect(subgroups,explicit,autoSubgroup);
+  const chosen=attendanceDialog.subgroup||'auto';
+  const subgroup=chosen==='all'?'':chosen==='auto'?(explicit||autoSubgroup):chosen;
+  const rows=attendanceForSubgroup(detailed,subgroup);
+  box.innerHTML=`${scope}${attendanceSubgroupNotice(rows,subgroup,chosen==='auto'&&!explicit&&Boolean(autoSubgroup))}<p>Источник: журнал дисциплины Пульса</p>
    <p>${safe(window.disciplineUpdated?.(info.updated)||'')}</p>
    ${info.partial?'<p>Загружена часть журналов.</p>':''}${refresh}
    ${attendanceCountsHtml(rows,null)}${attendanceRowsHtml(rows,filter)}${rows.length?'':'<p>Отметок для выбранной подгруппы нет среди полученных записей.</p>'}`;
@@ -443,7 +481,7 @@ function paintAttendanceDialog(){
  };
 }
 function showCourseAttendance(id,name){
- attendanceDialog={id,name,dates:null,daily:false,period:'recent',paused:false,filter:'all'};
+ attendanceDialog={id,name,dates:null,daily:false,period:'recent',paused:false,filter:'all',subgroup:'auto'};
  if(attendanceByCourse.get(id)?.error && attendanceByCourse.get(id).error!=='login')attendanceByCourse.delete(id);
  modal(`<h2>Посещения по дисциплине</h2><p>${safe(name)}</p>
   ${window.OrbitaAndroid?.loadMireaDailyMarks?`<details id="attendance-period-options">
@@ -459,8 +497,11 @@ function showCourseAttendance(id,name){
   <label class="attendance-filter-label">Отметки <select id="attendance-mark-filter">
    <option value="all">Все</option><option value="3">Присутствовал</option><option value="1">Отсутствовал</option>
    <option value="2">Уважительная причина</option>
-  </select></label><div id="course-attendance-content"></div>`);
+  </select></label>
+  <label class="attendance-filter-label" id="attendance-subgroup-wrap" hidden>Подгруппа <select id="attendance-subgroup-filter"></select></label>
+  <div id="course-attendance-content"></div>`);
  $('#attendance-mark-filter').onchange=event=>{attendanceDialog.filter=event.target.value;paintAttendanceDialog()};
+ $('#attendance-subgroup-filter').onchange=event=>{attendanceDialog.subgroup=event.target.value;paintAttendanceDialog()};
  const selector=$('#attendance-period');
  if(selector){
   const range=$('#attendance-range');

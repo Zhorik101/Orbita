@@ -92,7 +92,7 @@ window.openStudyMaterialPicker=draft=>{
  let course='',parent='',section='';
  const source=draft.source&&state.sdo.items.find(item=>item.url===draft.source&&item.kind==='assignment');
  if(source?.courseId){course=source.courseId;parent=source.id}
- modal('<h2>Материалы СДО</h2><div class="work-chips"><button id="study-picker-back">Назад</button><button id="study-picker-editor">К задаче</button></div><label class="control-field">Поиск <input id="study-picker-search" type="search"></label><ul class="sdo-file-list" id="study-picker-list"></ul><button class="primary" id="study-picker-attach">Скачать и прикрепить</button>');
+ modal('<h2>Материалы СДО</h2><div class="work-chips"><button id="study-picker-back">Назад</button><button id="study-picker-editor">К задаче</button></div><label class="control-field">Поиск <input id="study-picker-search" type="search" placeholder="Название файла или курса"></label><ul class="sdo-file-list" id="study-picker-list"></ul><button class="primary" id="study-picker-attach">Скачать и прикрепить</button>');
  const search=$('#study-picker-search'), list=$('#study-picker-list'), action=$('#study-picker-attach');
  function navigate(nextCourse,nextParent='',nextSection=''){
   trail.push([course,parent,section]);

@@ -91,10 +91,20 @@ function paintDiscipline(){
    excused:acc.excused+(row.excused||0),
    total:acc.total+(row.total||0)
   }),{present:0,absent:0,excused:0,total:0}):null;
+ const filteredAttendance=attendance&&!attendance.error&&!attendance.summaries?.length&&attendance.entries?.length&&typeof attendanceForSubgroup==='function'
+  ?(()=>{
+   const detailed=typeof attendanceLessonDetails==='function'?attendanceLessonDetails(attendance.entries,name):attendance.entries;
+   const subgroup=(typeof selectedAttendanceSubgroup==='function'&&selectedAttendanceSubgroup())
+    ||(typeof inferredAttendanceSubgroup==='function'?inferredAttendanceSubgroup(detailed):'');
+   const rows=attendanceForSubgroup(detailed,subgroup);
+   const present=rows.filter(r=>r.type===3).length,absent=rows.filter(r=>r.type===1).length,excused=rows.filter(r=>r.type===2).length;
+   return {present,absent,excused,total:rows.length,subgroup};
+  })():null;
  const attendanceStatus=attendance?.error==='login'?'Войди в МИРЭА для просмотра отметок'
   :attendance?.error==='format'?'Не удалось разобрать журнал МИРЭА'
   :attendance?.error?'Не удалось загрузить посещаемость'
   :attendanceSummaryTotals?`Сводка Пульса: присутствий ${attendanceSummaryTotals.present} · пропусков ${attendanceSummaryTotals.absent}${attendanceSummaryTotals.excused?' · уваж. '+attendanceSummaryTotals.excused:''} · всего ${attendanceSummaryTotals.total}`
+  :filteredAttendance&&filteredAttendance.total?`Присутствий: ${filteredAttendance.present} · Пропусков: ${filteredAttendance.absent} · Всего: ${filteredAttendance.total}${filteredAttendance.subgroup?' · Подгруппа '+filteredAttendance.subgroup:''}${attendance.partial?' · часть журналов':''} · Без разбивки по семестрам`
   :attendance?attendance.total?`Присутствий: ${attendance.present} · Пропусков: ${attendance.absent} · Всего: ${attendance.total}${attendance.partial?' · часть журналов':''} · Без разбивки по семестрам`:'Отметок пока нет'
   :score?.id&&window.OrbitaAndroid?.loadMireaAttendance?'Загружаем посещаемость…':'Посещаемость недоступна';
  const scheduleStatus=!activeTerm?'Для прошедшего семестра предстоящие пары не показываются.'
