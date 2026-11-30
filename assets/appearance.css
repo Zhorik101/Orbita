@@ -420,3 +420,63 @@ body[data-glass]:not([data-glass="off"]) #modal > form .close {
 @media (min-width:601px) {
   .settings-section-index { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+.settings-about > b { position:relative;display:inline-block; }
+.settings-orbita-mark {
+  min-height:44px;
+  padding:0 2px;
+  color:inherit;
+  font:inherit;
+  touch-action:manipulation;
+}
+.settings-orbita-egg {
+  position:absolute;
+  right:calc(100% + 9px);
+  top:50%;
+  width:clamp(44px,15vw,62px);
+  aspect-ratio:247 / 359;
+  isolation:isolate;
+  z-index:1;
+  pointer-events:none;
+  transform:translateY(-50%);
+  animation:settings-orbita-in .52s cubic-bezier(.22,.9,.28,1.18) both;
+}
+.settings-orbita-egg img {
+  display:block;
+  width:100%;
+  height:100%;
+  border:1px solid var(--glass-edge,var(--line));
+  border-radius:14px;
+}
+.settings-orbita-egg::before {
+  content:'';
+  position:absolute;
+  z-index:-1;
+  inset:10%;
+  border:2px solid var(--accent);
+  border-radius:50%;
+  animation:settings-orbita-burst .66s ease-out both;
+}
+.settings-orbita-egg-leaving { animation:settings-orbita-out .6s ease-in both; }
+.settings-orbita-egg-leaving::before { animation:settings-orbita-fade .55s ease-out both; }
+@keyframes settings-orbita-in {
+  from { opacity:0;transform:translate(16px,-38%) scale(.25) rotate(-18deg); }
+  to { opacity:1;transform:translate(0,-50%) scale(1) rotate(0); }
+}
+@keyframes settings-orbita-out {
+  0% { opacity:1;transform:translateY(-50%) scale(1); }
+  32% { opacity:1;transform:translate(-3px,-56%) scale(1.12) rotate(-5deg); }
+  100% { opacity:0;transform:translate(-18px,-94%) scale(.2) rotate(20deg); }
+}
+@keyframes settings-orbita-burst {
+ from { opacity:.9;transform:scale(.65); }
+ to { opacity:0;transform:scale(1.9); }
+}
+@keyframes settings-orbita-fade {
+ from { opacity:.55;transform:scale(1); }
+ to { opacity:0;transform:scale(2.3); }
+}
+@media (prefers-reduced-motion:reduce) {
+ .settings-orbita-egg,.settings-orbita-egg::before { animation:none; }
+ .settings-orbita-egg::before { display:none; }
+}

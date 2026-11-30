@@ -29,6 +29,18 @@ const {chromium}=require('playwright');
   assert.equal(await page.locator('#settings-category-notifications #lesson-reminder-enabled').count(),1);
   await navigation.getByRole('link',{name:'Оформление'}).click();
   assert.equal(await page.evaluate(()=>document.activeElement.id),'settings-category-appearance-label');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.clock.install();
+  await page.evaluate(()=>{for(let i=0;i<6;i++)document.querySelector('.settings-orbita-mark').click()});
+  assert.equal(await page.locator('.settings-orbita-egg').count(),0);
+  await page.evaluate(()=>document.querySelector('.settings-orbita-mark').click());
+  const egg=page.locator('.settings-orbita-egg');
+  assert.equal(await egg.locator('img').getAttribute('src'),'easter-egg/tole-tole.gif');
+  await page.clock.fastForward(8000);
+  assert.match(await egg.getAttribute('class'),/settings-orbita-egg-leaving/);
+  await page.clock.fastForward(700);
+  assert.equal(await egg.count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
   const screens={
    schedule:'#schedule-page .home-grid > :last-child',
    miniapps:'#mini-grid > :last-child',

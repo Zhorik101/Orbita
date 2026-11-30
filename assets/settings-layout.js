@@ -45,3 +45,48 @@ function organizeSettings(){
  }
 }
 organizeSettings();
+
+function installSettingsEasterEgg(){
+ const label=document.querySelector('#settings-page .settings-about > b');
+ if(!label)return;
+ const trigger=document.createElement('button');
+ trigger.type='button';
+ trigger.className='settings-orbita-mark';
+ trigger.textContent='Орбита';
+ const version=label.querySelector('span');
+ label.firstChild?.remove();
+ label.prepend(trigger);
+ let taps=0,previousTap=null,egg=null;
+ function discard(){
+  if(egg?.isConnected)egg.remove();
+  egg=null;
+ }
+ trigger.addEventListener('click',()=>{
+  if(egg)return;
+  const now=performance.now();
+  taps=previousTap!==null&&now-previousTap<=1000?taps+1:1;
+  previousTap=now;
+  if(taps!==7)return;
+  taps=0;
+  previousTap=null;
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bubble=document.createElement('span');
+  bubble.className='settings-orbita-egg';
+  const image=new Image();
+  image.alt='';
+  image.src='easter-egg/tole-tole'+(still?'-still.png':'.gif');
+  bubble.append(image);
+  label.insertBefore(bubble,version||null);
+  egg=bubble;
+  setTimeout(()=>{
+   if(egg!==bubble)return;
+   if(still){discard();return}
+   bubble.classList.add('settings-orbita-egg-leaving');
+   bubble.addEventListener('animationend',event=>{
+    if(event.target===bubble&&event.animationName==='settings-orbita-out')discard();
+   });
+   setTimeout(()=>{if(egg===bubble)discard()},700);
+  },8000);
+ });
+}
+installSettingsEasterEgg();
