@@ -384,3 +384,39 @@ body[data-glass]:not([data-glass="off"]) #modal > form .close {
   outline:2px solid var(--glass-accent-text,var(--accent));
   outline-offset:2px;
 }
+
+.settings-section-index {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+  margin:0 0 24px;
+}
+.settings-section-index a {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  padding:6px 8px;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--glass-surface,var(--panel));
+  color:var(--glass-accent-text,var(--accent));
+  text-align:center;
+  font-size:13px;
+  text-decoration:none;
+}
+.settings-section-index a:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
+.settings-category {
+  display:grid;
+  gap:12px;
+  min-width:0;
+  margin-block:0 24px;
+  scroll-margin-top:calc(var(--system-top,0px) + 16px);
+}
+.settings-category > h3 { margin:0 0 2px;padding-inline:2px;font-size:17px; }
+.settings-category > h3:focus:not(:focus-visible) { outline:none; }
+.settings-category > .settings-section { margin:0;min-width:0; }
+.settings-category > .settings-link { min-height:44px;padding-inline:10px; }
+@media (min-width:601px) {
+  .settings-section-index { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

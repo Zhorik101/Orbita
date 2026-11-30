@@ -21,6 +21,14 @@ const {chromium}=require('playwright');
    window.orbitaSetInsets({top:20,bottom:26});
    courseGradeResult={schema:2,updated:Date.now(),courses:[{id:'fixture',term:3,name:'Органическая химия и основы анализа',total:42,maximum:100,categories:[]}]};
   });
+  await page.evaluate(()=>showPage('settings'));
+  const navigation=page.getByRole('navigation',{name:'Разделы настроек'});
+  assert.deepEqual(await navigation.getByRole('link').allTextContents(),['Учёба','Оформление','Уведомления','Данные и справка']);
+  assert.equal(await page.locator('#settings-category-study #settings-group').count(),1);
+  assert.equal(await page.locator('#settings-category-appearance #glass-effect').count(),1);
+  assert.equal(await page.locator('#settings-category-notifications #lesson-reminder-enabled').count(),1);
+  await navigation.getByRole('link',{name:'Оформление'}).click();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'settings-category-appearance-label');
   const screens={
    schedule:'#schedule-page .home-grid > :last-child',
    miniapps:'#mini-grid > :last-child',
