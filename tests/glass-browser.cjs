@@ -17,6 +17,7 @@ const {chromium}=require('playwright');
   });
   await page.goto('https://orbita.local/index.html');
   await page.evaluate(()=>{document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());showPage('settings')});
+  await page.getByRole('tab',{name:'Оформление',exact:true}).click();
   const verify=()=>page.evaluate(()=>{
    const body=document.body;
    const surface=body.style.getPropertyValue('--glass-surface');
@@ -55,6 +56,7 @@ const {chromium}=require('playwright');
   assert.match((await verify()).blur,/blur\(5px\)/);
   await page.reload();
   await page.evaluate(()=>{document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());showPage('settings')});
+  await page.getByRole('tab',{name:'Оформление',exact:true}).click();
   assert.equal(await page.locator('#glass-effect').inputValue(),'low');
   const backup=await page.evaluate(async()=>{
    const data=await parseProfileBackup(await createProfileBackup(state));

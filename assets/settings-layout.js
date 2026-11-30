@@ -4,18 +4,36 @@ function organizeSettings(){
  const intro=layout?.querySelector('.settings-intro');
  const about=layout?.querySelector('.settings-about');
  if(!intro||!about)return;
+ const calendarButton=layout.querySelector('#configure-auto-calendar');
+ const studyCard=layout.querySelector('#settings-group')?.closest('.settings-section');
+ const calendarCard=calendarButton?.closest('.settings-section');
+ if(studyCard&&calendarCard&&calendarCard!==studyCard){
+  studyCard.append(calendarButton);
+  calendarCard.remove();
+ }
+ intro.querySelector('p')?.remove();
  const sections=[...layout.children].filter(node=>node!==intro&&node!==about);
  const universityHeading=sections.find(node=>node.querySelector('#settings-group'))?.querySelector('.settings-section-title h3');
  if(universityHeading)universityHeading.textContent='Группа и сервисы МИРЭА';
  const groups=[
-  ['study','Учёба',['#settings-group','#configure-auto-calendar']],
+  ['study','Учёба',['#settings-group']],
   ['appearance','Оформление',['#theme-options','#open-custom-theme','#launcher-icon-sync','#settings-edit-home']],
   ['notifications','Уведомления',['#changes-push-enabled','#lesson-reminder-enabled','#daily-work-enabled','#completion-sound']],
   ['data','Данные и справка',['#profile-export']]
  ];
- const navigation=document.createElement('nav');
+ const navigation=document.createElement('div');
  navigation.className='settings-section-index';
+ navigation.setAttribute('role','tablist');
  navigation.setAttribute('aria-label','Разделы настроек');
+ const tabs=[];
+ function selectTab(index,focus=false){
+  tabs.forEach(({button,group},i)=>{
+   button.setAttribute('aria-selected',String(i===index));
+   button.tabIndex=i===index?0:-1;
+   group.hidden=i!==index;
+  });
+  if(focus)tabs[index].button.focus({preventScroll:true});
+ }
  intro.after(navigation);
  for(const [key,label,selectors] of groups){
   const matches=selectors.map(selector=>sections.find(node=>node.querySelector(selector)));
@@ -24,25 +42,30 @@ function organizeSettings(){
   const group=document.createElement('section');
   group.className='settings-category';
   group.id='settings-category-'+key;
-  const title=document.createElement('h3');
-  title.id=group.id+'-label';
-  title.textContent=label;
-  title.tabIndex=-1;
-  group.setAttribute('aria-labelledby',title.id);
-  const link=document.createElement('a');
-  link.href='#'+group.id;
-  link.textContent=label;
-  link.onclick=event=>{
-   event.preventDefault();
-   title.focus({preventScroll:true});
-   group.scrollIntoView({block:'start'});
+  const button=document.createElement('button');
+  button.type='button';
+  button.id=group.id+'-tab';
+  button.textContent=label;
+  button.setAttribute('role','tab');
+  button.setAttribute('aria-controls',group.id);
+  group.setAttribute('role','tabpanel');
+  group.setAttribute('aria-labelledby',button.id);
+  const index=tabs.length;
+  tabs.push({button,group});
+  button.onclick=()=>selectTab(index);
+  button.onkeydown=event=>{
+   const count=tabs.length;
+   const next={ArrowLeft:(index+count-1)%count,ArrowRight:(index+1)%count,Home:0,End:count-1}[event.key];
+   if(next===undefined)return;
+   event.preventDefault();selectTab(next,true);
   };
-  navigation.append(link);
-  group.append(title,...nodes);
+  navigation.append(button);
+  group.append(...nodes);
   about.before(group);
   for(const node of nodes)sections.splice(sections.indexOf(node),1);
   if(key==='data')group.append(...sections);
  }
+ selectTab(0);
 }
 organizeSettings();
 
