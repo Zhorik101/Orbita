@@ -46,6 +46,7 @@ function localBackupData(source){
   ...(typeof cleanSdoProfile==='function'?{sdo:cleanSdoProfile(source.sdo)}:{}),
   ...(typeof cleanDebtMarks==='function'?{debtMarks:cleanDebtMarks(source.debtMarks),academicRetakes:cleanAcademicRetakes(source.academicRetakes)}:{}),
   ...(typeof controlEventList==='function'?{controlEvents:controlEventList(source.controlEvents)}:{}),
+  ...(window.SmartPreparationModel?{smartPreparation:window.SmartPreparationModel.cleanPreferences(source.smartPreparation)}:{}),
   notebooks:list(source.notebooks,backupNoteFields,['body','title']),
   notes:isOrbitaRecord(source.notes)?Object.fromEntries(Object.entries(source.notes).filter(([,v])=>typeof v==='string')):{}
  };
@@ -117,7 +118,7 @@ function mergeProfileBackup(current, data, settings){
  };
  const taskText=task=>JSON.stringify(['text','subject','dueISO','due','comment'].map(key=>task[key]||''));
  const noteText=note=>JSON.stringify([note.title||'',note.body||'']);
- const {tasks,notebooks,notes,homeNote,controlEvents,debtMarks,academicRetakes,sdo,...preferences}=data;
+ const {tasks,notebooks,notes,homeNote,controlEvents,debtMarks,academicRetakes,sdo,smartPreparation,...preferences}=data;
  const mergedTasks=addUnique(current.tasks,tasks,'workId',taskText);
  const mergedEvents=typeof controlEventList==='function'?controlEventList([
   ...controlEventList(current.controlEvents),
@@ -142,6 +143,10 @@ function mergeProfileBackup(current, data, settings){
  return {...current,...(settings?preferences:{}),
   tasks:mergedTasks,
   ...(typeof mergeSdoProfiles==='function'?{sdo:mergeSdoProfiles(current.sdo,sdo,allowedSdoTasks)}:{}),
+  ...(window.SmartPreparationModel?{smartPreparation:window.SmartPreparationModel.cleanPreferences({
+   relations:[...(current.smartPreparation?.relations||[]),...(smartPreparation?.relations||[])],
+   review:{...(smartPreparation?.review||{}),...(current.smartPreparation?.review||{})}
+  })}:{}),
   ...(mergedEvents?{controlEvents:mergedEvents}:{}),
   ...(restoredMarks?{debtMarks:{...restoredMarks,...cleanDebtMarks(current.debtMarks)},
    academicRetakes:cleanAcademicRetakes([...(current.academicRetakes||[]),...(academicRetakes||[])])}:{}),

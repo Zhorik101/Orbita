@@ -58,6 +58,7 @@ function normalizeOrbitaProfile(original){
  if(typeof cleanDebtMarks==='function')profile.debtMarks=cleanDebtMarks(original.debtMarks);
  if(typeof cleanAcademicRetakes==='function')profile.academicRetakes=cleanAcademicRetakes(original.academicRetakes);
  if(typeof cleanSdoProfile==='function')profile.sdo=cleanSdoProfile(original.sdo);
+ if(window.SmartPreparationModel)profile.smartPreparation=window.SmartPreparationModel.cleanPreferences(original.smartPreparation);
  if(original.notes!==undefined&&!isOrbitaRecord(original.notes))repaired.push('notes');
  profile.notes=isOrbitaRecord(original.notes)?original.notes:{};
  if(typeof profile.group!=='string'||profile.group.length>32){profile.group='';repaired.push('group')}

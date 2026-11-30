@@ -123,6 +123,8 @@ function showControlEvent(id){
    <button type="button" id="control-calendar">Добавить или изменить в Google Календаре</button>
    <button type="button" id="control-delete">Удалить мероприятие</button>
   </div><div id="control-extra"></div>`);
+ window.appendSmartPreparation?.($('#control-extra'),{...event,name:event.courseName,subject:event.courseName},
+  {workId:task?.workId||''});
  window.addDebtMarkAction?.('event:'+event.id,$('#control-edit'),()=>showControlEvent(event.id));
  $('#control-edit').onclick=()=>editControlEvent(controlCourse(event),event);
  $('#control-task').onclick=()=>openOrCreateControlTask(id);
@@ -158,8 +160,8 @@ function openOrCreateControlTask(id){
   }else addTask(null,{workId:linked.workId});
   return;
  }
- const task=makeControlTask(event,'work_'+newControlId().slice(4),event.date?controlDateLabel({...event,time:''}):'Без срока');
- linkControlTask(id,task.workId,task);
+ addTask(null,{draft:{kind:'Подготовка к '+controlTypes[event.type].toLocaleLowerCase('ru'),subject:event.courseName,
+  title:'Подготовиться: '+event.title,dueISO:event.date,comment:event.notes,controlEventId:event.id}});
 }
 function pickControlTask(event){
  const used=new Set(state.controlEvents.filter(item=>item.id!==event.id).map(item=>item.taskId));

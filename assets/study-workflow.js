@@ -156,8 +156,11 @@ addTask=function(subjectPreset, options={}){
   extra.append(link);
  }
  const snapshot=()=>({workId:original?.workId||'',kind,subject:custom||subject,title:titleInput.value,
-  dueISO:due,number:$('#work-number').value,comment:$('#work-comment').value,major:$('#work-major').checked,
-  deadlineReminder:$('#work-deadline-reminder').value,fileIds:[...fileIds],source});
+  dueISO:due,number:$('#work-number')?.value||'',comment:$('#work-comment')?.value||'',major:$('#work-major')?.checked||false,
+  deadlineReminder:$('#work-deadline-reminder')?.value||'',fileIds:[...fileIds],source});
+ const refreshPreparation=window.mountSmartTaskPreparation?.(extra,snapshot,fileIds,paintFiles);
+ for(const input of [kindInput,subjectInput,titleInput,$('#work-number'),$('#work-comment')])input?.addEventListener('input',()=>refreshPreparation?.());
+ $('#work-dates').addEventListener('click',()=>refreshPreparation?.());
  $('#work-find-sdo').onclick=()=>window.openStudyMaterialPicker?.(snapshot());
  $('#work-deadline-reminder').value=draft.deadlineReminder??original?.deadlineReminder??'';
  dueChanged=false;
@@ -172,6 +175,7 @@ addTask=function(subjectPreset, options={}){
   const fields={text:title,kind,sdoUrl:source,deadlineReminder:due?$('#work-deadline-reminder').value:'',major:$('#work-major').checked,subject:discipline,dueISO:due,due:original&&!dueChanged&&due===(original.dueISO||'')&&original.due?original.due:deadline,comment:$('#work-comment').value.trim()};
   let previous, index, newTask;
   const oldSdo=state.sdo;
+  const oldControlEvents=state.controlEvents;
   const workId=original?.workId||sdoNewId('work_');
   if (original) {
    index=state.tasks.findIndex(task=>task.workId===original.workId);
@@ -182,8 +186,10 @@ addTask=function(subjectPreset, options={}){
   const linked=[...new Set([...(state.sdo.attachments[workId]||[]),...fileIds])];
   if(linked.length>50){toast('К задаче можно прикрепить до 50 материалов.');if(original)state.tasks[index]=previous;else state.tasks.pop();return}
   if(linked.length)state.sdo=cleanSdoProfile({...state.sdo,attachments:{...state.sdo.attachments,[workId]:linked}});
+  if(newTask&&draft.controlEventId)state.controlEvents=state.controlEvents.map(event=>event.id===draft.controlEventId?{...event,taskId:workId}:event);
   if(!save()){
    state.sdo=oldSdo;
+   state.controlEvents=oldControlEvents;
    if(original)state.tasks[index]=previous;
    else state.tasks.pop();
    return;
