@@ -301,6 +301,17 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('#modal .sdo-file-list').innerText(),/IT7.pdf[\s\S]*IT8.pdf/);
   await page.evaluate(result=>window.orbitaSdoPortalImport(JSON.stringify(result)),importResult);
   assert.equal(await page.evaluate(()=>state.sdo.items.filter(item=>/^IT[78]\.pdf$/.test(item.title)).length),2);
+  const preserved=await page.evaluate(()=>{
+   const assignment=state.sdo.items.find(row=>row.title==='Практические работы № 7 и № 8');
+   const source=state.sdo.items.find(row=>row.title==='IT7.pdf');
+   const editor={workId:'',title:'Мой черновик',comment:'Не потерять',fileIds:[]};
+   writeStudyLocal(studyDraftKey,editor);
+   window.startSdoAssignmentDownload(assignment,[source.id]);
+   if(readStudyLocal(sdoAssignmentDownloadKey)?.active!==source.id)return false;
+   window.cancelStudyDownload(source.id);
+   return readStudyLocal(studyDraftKey)?.comment===editor.comment&&readStudyLocal(sdoAssignmentDownloadKey)===null;
+  });
+  assert(preserved,'Cancelling a standalone SDO download preserves the task draft');
   assert.deepEqual(errors,[]);
   console.log('PASS saved SDO links, manual course structure, task linking, import cancellation, offline bridge, profile and mobile UI');
  }finally{await browser.close()}

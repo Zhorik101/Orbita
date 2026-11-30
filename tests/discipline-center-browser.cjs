@@ -71,7 +71,7 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('#course-attendance-content').innerText(),/Присутствий: 12/);
   await page.evaluate(()=>document.querySelector('#modal').close());
   await page.evaluate(()=>window.openDiscipline('Информационные технологии в химии',{id:'chem',term:2}));
-  assert.match(await detail.innerText(),/Доступна сводка Пульса/);
+  assert.match(await detail.innerText(),/Сводка Пульса: присутствий 12/);
   assert.equal(await page.evaluate(()=>window.attendanceRequestsSeen.length),4);
   await page.evaluate(()=>window.openDiscipline('Информационные технологии в химии',{id:'chem',term:3}));
   await detail.getByRole('tab',{name:'Пары'}).click();

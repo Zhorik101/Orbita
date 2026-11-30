@@ -1,4 +1,5 @@
 const studyDraftKey='orbita.studyDraft';
+const sdoAssignmentDownloadKey='orbita.sdoAssignmentDownload';
 const studySyncKey='orbita.studySync';
 
 function readStudyLocal(key){
@@ -28,13 +29,21 @@ function studyLocalCopy(source){
  return source.document&&sdoDeviceFiles.has(source.id)?source:
   state.sdo.items.find(item=>item.sourceId===source.id&&sdoDeviceFiles.has(item.id));
 }
+function pendingStudyDownload(source){
+ for(const key of [sdoAssignmentDownloadKey,studyDraftKey]){
+  const draft=readStudyLocal(key);
+  if(draft?.active===source)return {draft,key};
+ }
+ return null;
+}
 function nextStudyDownload(draft){
+ const key=draft.returnToTask===false?sdoAssignmentDownloadKey:studyDraftKey;
  if(!Array.isArray(draft.fileIds))draft.fileIds=[];
  if(!draft.queue?.length){
   delete draft.active;
   const openTask=draft.returnToTask!==false;
   delete draft.returnToTask;
-  writeStudyLocal(studyDraftKey,openTask?draft:null);
+  writeStudyLocal(key,openTask?draft:null);
   if(openTask)restoreStudyDraft(draft);
   else{
    toast('Материалы задания загружены');
@@ -55,7 +64,7 @@ function nextStudyDownload(draft){
   return;
  }
  draft.active=source.id;
- if(!writeStudyLocal(studyDraftKey,draft))return;
+ if(!writeStudyLocal(key,draft))return;
  window.OrbitaAndroid?.downloadSdoMaterial?.(source.url,source.id);
 }
 window.startSdoAssignmentDownload=(assignment,queue)=>{
@@ -64,19 +73,21 @@ window.startSdoAssignmentDownload=(assignment,queue)=>{
  nextStudyDownload(draft);
 };
 window.finishStudyDownload=(source,id)=>{
- const draft=readStudyLocal(studyDraftKey);
- if(!draft||draft.active!==source)return false;
+ const pending=pendingStudyDownload(source);
+ if(!pending)return false;
+ const {draft}=pending;
  draft.fileIds=[...new Set([...(draft.fileIds||[]),id])];
  setTimeout(()=>nextStudyDownload(draft),0);
  return true;
 };
 window.cancelStudyDownload=source=>{
- const draft=readStudyLocal(studyDraftKey);
- if(!draft||draft.active!==source)return;
+ const pending=pendingStudyDownload(source);
+ if(!pending)return;
+ const {draft,key}=pending;
  const openTask=draft.returnToTask!==false;
  delete draft.active;
  delete draft.queue;
- writeStudyLocal(studyDraftKey,openTask?draft:null);
+ writeStudyLocal(key,openTask?draft:null);
  if(openTask)restoreStudyDraft(draft);
  else if(draft.assignmentId){
   const item=state.sdo.items.find(row=>row.id===draft.assignmentId);
@@ -238,7 +249,7 @@ let activeStudySync=null;
 const studySyncInitialMessage=window.orbitaAttachmentResult;
 window.orbitaAttachmentResult=(id,message,trashed=false)=>{
  const job=activeStudySync;
- if(trashed||!job||job.workId!==id){studySyncInitialMessage?.(id,message,trashed);return}
+ if(trashed||!job?.running||job.workId!==id){studySyncInitialMessage?.(id,message,trashed);return}
  job.message=message;
  if(/^(Проверяем|Прикрепляем|Загружаем|Файл на Диске\. Ожидаем)/.test(message)){paintStudySync(job);return}
  job.running=false;
@@ -248,7 +259,7 @@ window.orbitaAttachmentResult=(id,message,trashed=false)=>{
   job.failed=false;
   writeStudyLocal(studySyncKey+':'+job.workId,job);
   paintStudySync(job);
-  if(job.index<job.files.length)setTimeout(()=>{if(!job.paused)runStudySync(job)},0);
+  if(job.index<job.files.length)setTimeout(()=>{if(activeStudySync===job&&!job.paused)runStudySync(job)},0);
  }else{
   job.failed=true;
   writeStudyLocal(studySyncKey+':'+job.workId,job);

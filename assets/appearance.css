@@ -248,7 +248,7 @@ body[data-glass]:not([data-glass="off"]) :is(
   border-color: var(--glass-edge) !important;
 }
 body[data-glass]:not([data-glass="off"]) .mobile-nav {
-  background-color: var(--glass-chrome) !important;
+  background-color: var(--nav-glass-background, var(--glass-chrome)) !important;
   background-image: var(--glass-sheen-grad) !important;
   border: 1px solid var(--glass-edge) !important;
   color: var(--glass-text);
