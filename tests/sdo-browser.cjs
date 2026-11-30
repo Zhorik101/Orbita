@@ -19,6 +19,7 @@ const {chromium}=require('playwright');
     sdoFiles:()=>JSON.stringify(window.deviceFiles),
     workAttachments:()=>JSON.stringify(window.googleAttachmentFixture||{}),
     shareStudyFile:(text,id)=>{window.sharedStudyFile={text,id}},
+    studySyncNotice:(success,message)=>{window.syncNotice={success,message}},
     attachSdoWorkFile:(workId,fileId)=>{window.calendarFile={workId,fileId}},
     saveSdoToDownloads:id=>{window.savedDownloadId=id},
     downloadSdoMaterial:(url,id)=>{window.downloadCall={url,id}},
@@ -205,14 +206,16 @@ const {chromium}=require('playwright');
   await page.evaluate(id=>{
    const task=state.tasks.find(row=>row.text==='Lab');
    task.dueISO='2026-12-01';
-   state.calendarAutoSync={tasks:true};
+   state.calendarAutoSync={tasks:true,files:true};
    const picker=document.createElement('div');
    picker.id='sdo-calendar-test';
    document.body.append(picker);
    window.addSdoCalendarPicker(picker,task.workId);
    picker.querySelector('button').click();
   },downloaded);
-  assert.equal(await page.evaluate(()=>window.calendarFile.fileId),downloaded);
+  await page.waitForFunction(id=>window.calendarFile?.fileId===id,downloaded);
+  await page.evaluate(()=>window.orbitaAttachmentResult(window.calendarFile.workId,'Нет связи с Google.'));
+  assert.equal(await page.evaluate(()=>window.syncNotice.success),false);
   await page.evaluate(()=>{
    document.querySelector('#modal').close();
    courseGradeResult={courses:[{id:'chem',term:3,name:'Химия'}]};
@@ -240,7 +243,7 @@ const {chromium}=require('playwright');
   await page.getByRole('button',{name:'К задаче',exact:true}).click();
   await page.getByRole('button',{name:'Завтра',exact:true}).click();
   await page.locator('#work-save-sync').click();
-  await page.locator('#study-sync-start').click();
+  await page.waitForFunction(()=>window.calendarFile?.workId===state.tasks.find(task=>task.text==='Модель')?.workId);
   assert.equal(await page.evaluate(()=>window.calendarFile.fileId),downloaded);
   await page.evaluate(()=>{
    window.googleAttachmentFixture={drivePending:{name:'Lab.pdf',url:'https://drive.google.com/file/d/test-id/view'}};
@@ -251,6 +254,8 @@ const {chromium}=require('playwright');
   await page.evaluate(()=>window.orbitaAttachmentResult(window.calendarFile.workId,'Файл прикреплён в Google Календаре.'));
   assert.equal(await page.locator('#study-sync-files').innerText(),'1 из 1');
   assert.equal(await page.locator('#study-sync-event-files').innerText(),'1 из 1');
+  assert.equal(await page.evaluate(()=>window.syncNotice.success),true);
+  assert(await page.locator('#study-sync-start').isHidden());
   await page.evaluate(()=>{
    state.tasks.push({workId:'work_other',subject:'Иностранный язык',text:'Пересказ',done:false});
    const root=document.createElement('div');

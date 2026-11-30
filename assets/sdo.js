@@ -439,9 +439,12 @@ function confirmSdoRemoval(ids){
 function setSdoAttachment(taskId,id,attach=true){
  const next={...state.sdo.attachments},entries=new Set(next[taskId]||[]);
  if(attach&&entries.size>=50&&!entries.has(id)){toast('К задаче уже привязано 50 материалов.');return false}
+ const added=attach&&!entries.has(id);
  if(attach)entries.add(id);else entries.delete(id);
  next[taskId]=[...entries];
- return saveSdo({...state.sdo,attachments:next});
+ if(!saveSdo({...state.sdo,attachments:next}))return false;
+ if(added)window.autoSyncStudyFiles?.(taskId,[id]);
+ return true;
 }
 function newSdoTask(item){
  const childItems=state.sdo.items.filter(row=>row.assignmentId===item.id);
@@ -502,7 +505,6 @@ function paintSdoTaskChoice(root,item,send){
     toast('Материал прикреплён к задаче');
     if(send){
      $('#modal').close();
-     if(state.calendarAutoSync?.tasks)sendSdoFileToCalendar(task,item.id);
     }
    };
   }
@@ -580,10 +582,6 @@ window.addSdoTaskLinks=(task,anchor)=>{
   if(!area.querySelector('.sdo-task-item'))area.remove();
  });
 };
-function sendSdoFileToCalendar(task,fileId){
- if(!task?.dueISO){toast('Файл прикреплён. Для отправки в Календарь укажи срок задачи.');return}
- window.OrbitaAndroid?.attachSdoWorkFile?.(task.workId,fileId);
-}
 window.addSdoCalendarPicker=(panel,id)=>{
  syncSdoFiles();
  const files=state.sdo.items.filter(item=>item.document&&sdoDeviceFiles.has(item.id));
@@ -604,8 +602,7 @@ window.addSdoCalendarPicker=(panel,id)=>{
     const anchor=root?.querySelector('[data-sdo-files]');
     if(anchor){root.querySelector('.sdo-task-attachments')?.remove();window.addSdoTaskLinks({workId:id},anchor)}
     panel.remove();
-    if(state.calendarAutoSync?.tasks)sendSdoFileToCalendar(state.tasks.find(task=>task.workId===id),file.id);
-    else toast('Файл прикреплён. Для отправки в Календарь включи синхронизацию задач.');
+    toast('Файл прикреплён к задаче.');
    };
    list.append(button);
   }

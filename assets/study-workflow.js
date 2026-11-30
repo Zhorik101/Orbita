@@ -198,7 +198,10 @@ addTask=function(subjectPreset, options={}){
    if(created){addTask(null,{workId:created.workId});$('#work-attachment-action')?.click();return}
   }
   if(synchronize)window.showStudySync?.(state.tasks.find(task=>task.workId===workId),true);
-  else toast(original?'Изменения сохранены':'Работа добавлена');
+  else{
+   window.autoSyncStudyFiles?.(workId,[...fileIds].filter(id=>!(oldSdo.attachments[workId]||[]).includes(id)));
+   toast(original?'Изменения сохранены':'Работа добавлена');
+  }
  }
  $('#save-work-template').onclick=()=>saveWork();
  const actions=document.createElement('div');

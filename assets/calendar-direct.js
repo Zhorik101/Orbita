@@ -44,19 +44,23 @@ function openAutoCalendar(){
   calendars.map(item=>'<option value="'+Number(item.id)+'">'+safe([...new Set([item.name,item.account].map(value=>String(value||'').trim()).filter(Boolean))].join(' · '))+'</option>').join('')+
   '</select><label class="calendar-sync-toggle"><span>Пары моей группы</span><input type="checkbox" role="switch" id="auto-calendar-pairs"></label>'+
   '<label class="calendar-sync-toggle"><span>Задачи со сроком</span><input type="checkbox" role="switch" id="auto-calendar-tasks"></label>'+
+  '<label class="calendar-sync-toggle"><span>Автосинхронизация вложений</span><input type="checkbox" role="switch" id="auto-calendar-files"></label>'+
+  '<p>При прикреплении скачанного файла Орбита отправит его на Google Диск и добавит к событию задачи со сроком.</p>'+
   '<p>Пары на 60 дней вперёд. Задачи со сроком — на весь день до отметки о выполнении.</p>'+
   '<p>При отключении или смене календаря добавленные записи сохраняются.</p>'+
   '<button class="primary" id="save-auto-calendar">Сохранить</button><p id="auto-calendar-status" role="status"></p>';
  if(calendars.some(item=>item.id===config.id))$('#auto-calendar-id').value=String(config.id);
- $('#auto-calendar-pairs').checked=!!config.pairs;$('#auto-calendar-tasks').checked=!!config.tasks;
+ $('#auto-calendar-pairs').checked=!!config.pairs;$('#auto-calendar-tasks').checked=!!config.tasks;$('#auto-calendar-files').checked=!!config.files;
  const message=$('#auto-calendar-status');
  message.textContent=window.OrbitaAndroid.calendarSyncStatus?.()||'';
  $('#save-auto-calendar').onclick=()=>{
   const previous=state.calendarAutoSync;
-  state.calendarAutoSync={id:Number($('#auto-calendar-id').value),pairs:$('#auto-calendar-pairs').checked,tasks:$('#auto-calendar-tasks').checked};
+  state.calendarAutoSync={id:Number($('#auto-calendar-id').value),pairs:$('#auto-calendar-pairs').checked,tasks:$('#auto-calendar-tasks').checked,files:$('#auto-calendar-files').checked};
   if(!save()){state.calendarAutoSync=previous;return}
   syncOwnPairsToCalendar();
-  message.textContent=state.calendarAutoSync.pairs||state.calendarAutoSync.tasks?
+  if(!previous?.files&&state.calendarAutoSync.files&&window.OrbitaAndroid.notificationsAllowed?.()===false)
+   window.OrbitaAndroid.requestLessonNotificationPermission?.();
+  message.textContent=state.calendarAutoSync.pairs||state.calendarAutoSync.tasks||state.calendarAutoSync.files?
    'Настройки сохранены. Android отправит изменения в Google при синхронизации.':'Автосинхронизация выключена.';
  };
 }

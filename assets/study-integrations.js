@@ -246,6 +246,29 @@ window.showStudyAi=(task,ids=[],draft=null)=>{
 };
 
 let activeStudySync=null;
+const pendingAutoStudySync=new Map();
+function studySyncNotice(success,message){
+ toast(message);
+ window.OrbitaAndroid?.studySyncNotice?.(success,message);
+}
+function runNextAutoStudySync(){
+ if(activeStudySync?.running)return;
+ const entry=pendingAutoStudySync.entries().next();
+ if(entry.done)return;
+ const [workId,files]=entry.value;
+ pendingAutoStudySync.delete(workId);
+ const task=state.tasks.find(row=>row.workId===workId&&!row.done);
+ if(task && state.calendarAutoSync?.files)window.showStudySync(task,true,[...files]);
+ else runNextAutoStudySync();
+}
+window.autoSyncStudyFiles=(workId,ids)=>{
+ if(!state.calendarAutoSync?.files||!window.OrbitaAndroid?.attachSdoWorkFile)return;
+ syncSdoFiles();
+ const files=ids.filter(id=>sdoDeviceFiles.has(id));
+ if(!files.length)return;
+ pendingAutoStudySync.set(workId,new Set([...(pendingAutoStudySync.get(workId)||[]),...files]));
+ setTimeout(runNextAutoStudySync,0);
+};
 const studySyncInitialMessage=window.orbitaAttachmentResult;
 window.orbitaAttachmentResult=(id,message,trashed=false)=>{
  const job=activeStudySync;
@@ -259,9 +282,15 @@ window.orbitaAttachmentResult=(id,message,trashed=false)=>{
   job.failed=false;
   writeStudyLocal(studySyncKey+':'+job.workId,job);
   paintStudySync(job);
-  if(job.index<job.files.length)setTimeout(()=>{if(activeStudySync===job&&!job.paused)runStudySync(job)},0);
+  if(job.index<job.files.length&&!job.paused)runStudySync(job);
+  else{
+   studySyncNotice(true,job.paused?'Отправка приостановлена. Сохранено файлов: '+job.completed.length+'.':message);
+   setTimeout(runNextAutoStudySync,0);
+  }
  }else{
   job.failed=true;
+  studySyncNotice(false,message);
+  setTimeout(runNextAutoStudySync,0);
   writeStudyLocal(studySyncKey+':'+job.workId,job);
   paintStudySync(job);
  }
@@ -271,6 +300,8 @@ function runStudySync(job){
  const task=state.tasks.find(row=>row.workId===job.workId);
  if(!task||(task.dueISO&&!state.calendarAutoSync?.tasks)){
   job.message='Для вложений события включи синхронизацию задач.';
+  studySyncNotice(false,job.message);
+  setTimeout(runNextAutoStudySync,0);
   paintStudySync(job);
   return;
  }
@@ -294,26 +325,32 @@ function paintStudySync(job){
  $('#study-sync-files').textContent=Math.min(job.files.length,job.completed.length+Number(drivePending))+' из '+job.files.length;
  $('#study-sync-event-files').textContent=job.driveOnly?'Без срока — только Google Диск':job.completed.length+' из '+job.files.length;
  $('#study-sync-message').textContent=job.message||(job.driveOnly&&job.files.length?'Срок сдачи не задан: файлы отправятся только на Google Диск.':'');
- $('#study-sync-start').disabled=job.running||job.index>=job.files.length;
+ $('#study-sync-start').hidden=job.index>=job.files.length;
+ $('#study-sync-start').disabled=job.running;
  $('#study-sync-start').textContent=job.failed?'Повторить':job.index?'Продолжить':'Отправить файлы в Google';
  $('#study-sync-pause').hidden=!job.running;
  box.querySelector('[data-study-event]').textContent=job.driveOnly?'Без срока — событие не создаётся':job.completed.length?'Событие подтверждено Google':
   box.dataset.calendarEligible==='true'?'Событие обновляется через автосинхронизацию':'Нужны срок задачи и автосинхронизация';
 }
-window.showStudySync=task=>{
+window.showStudySync=(task,start=false,selected=null)=>{
  if(!task)return;
- if(activeStudySync?.running&&activeStudySync.workId!==task.workId){toast('Дождись завершения отправки текущей задачи.');return}
+ if(activeStudySync?.running&&(selected||activeStudySync.workId!==task.workId)){toast('Дождись завершения отправки текущей задачи.');return}
  syncSdoFiles();
  const ids=(state.sdo.attachments[task.workId]||[]).filter(id=>sdoDeviceFiles.has(id));
  const saved=readStudyLocal(studySyncKey+':'+task.workId);
  const driveOnly=!task.dueISO;
  const completed=saved?.workId===task.workId&&!!saved.driveOnly===driveOnly?(saved.completed||[]):[];
- const pending=ids.filter(id=>!completed.includes(id));
+ const pending=ids.filter(id=>!completed.includes(id)&&(!selected||selected.includes(id)));
  const job=activeStudySync?.running&&activeStudySync.workId===task.workId?activeStudySync:
   {workId:task.workId,driveOnly,files:[...ids.filter(id=>completed.includes(id)),...pending],
-   completed:ids.filter(id=>completed.includes(id)),index:ids.length-pending.length,
+   completed:ids.filter(id=>completed.includes(id)),index:ids.filter(id=>completed.includes(id)).length,
    failed:!!(saved?.workId===task.workId&&(saved.failed||saved.running)),running:false,message:''};
  activeStudySync=job;
+ if(selected){
+  if(pending.length)runStudySync(job);
+  else setTimeout(runNextAutoStudySync,0);
+  return;
+ }
  modal('<h2>Задача сохранена</h2><div id="study-sync-state"><p>Google Календарь: <span data-study-event></span></p><p>Файлы в библиотеке: '+ids.length+'</p><p>Google Диск: <span id="study-sync-files"></span></p><p>Вложения события: <span id="study-sync-event-files"></span></p><p id="study-sync-message" role="status"></p><div class="work-chips"><button id="study-sync-start">Отправить файлы в Google</button><button id="study-sync-pause">Остановить после текущего</button><button id="study-sync-ai">Разобрать с ИИ</button></div></div>');
  $('#study-sync-state').dataset.work=task.workId;
  $('#study-sync-state').dataset.calendarEligible=String(!!(task.dueISO&&state.calendarAutoSync?.tasks));
@@ -321,4 +358,5 @@ window.showStudySync=task=>{
  $('#study-sync-pause').onclick=()=>{job.paused=true;job.message='Очередь остановится после текущего файла.';paintStudySync(job)};
  $('#study-sync-ai').onclick=()=>window.showStudyAi(task);
  paintStudySync(job);
+ if(start&&pending.length)runStudySync(job);
 };

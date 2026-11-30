@@ -191,6 +191,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Uri source=sdoMaterials.attachmentUri(fileId);
                 if (source!=null) attachments.start(workId,false,source);
+                else if(web!=null)web.evaluateJavascript("window.orbitaAttachmentResult?.("
+                    +JSONObject.quote(workId)+",\"Локальная копия файла недоступна.\",false)",null);
             });
         }
         @JavascriptInterface public String scheduleInbox() { return ScheduleWatch.inbox(MainActivity.this); }
@@ -326,6 +328,20 @@ public class MainActivity extends Activity {
             Intent open=new Intent(MainActivity.this,MainActivity.class).putExtra("page","pairs").putExtra("showChanges",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             android.app.PendingIntent click=android.app.PendingIntent.getActivity(MainActivity.this,992,open,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
             manager.notify(992,new android.app.Notification.Builder(MainActivity.this,"schedule-changes").setSmallIcon(R.drawable.ic_launcher).setContentTitle("Расписание изменилось").setContentText(summary).setStyle(new android.app.Notification.BigTextStyle().bigText(summary)).setContentIntent(click).addAction(new android.app.Notification.Action.Builder((android.graphics.drawable.Icon)null,"Проверить расписание",click).build()).setAutoCancel(true).build());
+        }
+        @JavascriptInterface public void studySyncNotice(boolean success,String summary) {
+            if(summary==null||summary.length()>600||!LessonReminder.allowed(MainActivity.this))return;
+            var manager=(android.app.NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE);
+            manager.createNotificationChannel(new android.app.NotificationChannel("study-sync","Синхронизация вложений",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            var open=new Intent(MainActivity.this,MainActivity.class).putExtra("page","tasks")
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            var click=android.app.PendingIntent.getActivity(MainActivity.this,993,open,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(success?993:994,new android.app.Notification.Builder(MainActivity.this,"study-sync")
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(success?"Вложения синхронизированы":"Не удалось синхронизировать вложение")
+                .setContentText(summary).setStyle(new android.app.Notification.BigTextStyle().bigText(summary))
+                .setContentIntent(click).setAutoCancel(true).build());
         }
         @JavascriptInterface public boolean notificationsAllowed() { return LessonReminder.allowed(MainActivity.this); }
         @JavascriptInterface public void lessonReminders(String payload) { if(payload!=null&&payload.length()<1500000)LessonReminder.save(MainActivity.this,payload); }
