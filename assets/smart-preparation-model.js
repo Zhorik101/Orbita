@@ -112,11 +112,17 @@
   const controls=relatedControls(context,controlEvents,helpers.now);
   const linkedControl=controls.find(event=>event.taskId&&event.taskId===context.workId)||
    (context.id&&controlEvents.find(event=>event.id===context.id));
+  const mtkContext=!!linkedControl;
   const wantedNumber=Number(context.number)||numberOf([context.kind,context.title].join(' '));
   const noteNumbers=numbersOf(linkedControl?.notes||context.notes);
   const wantedType=contextType(context),contextDate=context.dueISO||context.date;
   for(const item of Array.isArray(catalog)?catalog:[]){
    if(!item||!item.id||seen.has(item.id)||item.deleted||item.unavailable||item.kind==='course'||item.kind==='forum')continue;
+   if(mtkContext){
+    const fileKind=['material','lecture','lab','practice'].includes(item.kind);
+    const realFile=!!(item.document||item.extension||String(item.url||'').includes('/pluginfile.php/'));
+    if(!fileKind||!realFile)continue;
+   }
    seen.add(item.id);
    const pref=preferencesFor(preferences,context,item);
    if(pref?.value==='reject'&&!pref.updatedEvidence)continue;
@@ -143,6 +149,13 @@
     const days=dateDays(lesson.date,contextDate);return days!==null&&days>=-14&&days<=3;
    });
    if(nearby){score+=10;reasons.push('Есть занятие по дисциплине рядом со сроком')}
+   if(mtkContext){
+    const direct=pref?.value==='confirm'||!!(item.assignmentId&&
+     (item.assignmentId===context.assignmentId||item.assignmentId===linkedControl?.assignmentId));
+    const topical=wantedNumber!==null&&itemNumber===wantedNumber||noteNumbers.has(itemNumber)||
+     overlap>0;
+    if(!direct&&!topical)continue;
+   }
    if(!score||(!match.strong&&!courseConfirmed&&score<30))continue;
    const normalized=Math.min(100,Math.round(score/MAX_SCORE*100));
    const evidence=[match.strong,pref?.value==='confirm',item.assignmentId===context.assignmentId,wantedNumber!==null&&itemNumber===wantedNumber,wantedType&&itemType===wantedType].filter(Boolean).length;

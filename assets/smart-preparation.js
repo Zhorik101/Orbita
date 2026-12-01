@@ -21,25 +21,11 @@
    preparationState(),{disciplineOf,isLocal:item=>!!localCopy(item)});
  }
  function nearestHomeContext(){
-  const target=state.pinnedGroup||state.officialGroup;
-  if(typeof officialLessons==='function'&&target){
-   const today=new Date();today.setHours(12,0,0,0);
-   for(let offset=0;offset<=14;offset++){
-    const date=new Date(today);date.setDate(date.getDate()+offset);
-    const nowMinutes=today.getHours()*60+today.getMinutes();
-    const lesson=officialLessons(target,date).find(row=>{
-     if(row.cancelled||row.hidden)return false;
-     if(offset!==0||!row.end)return true;
-     const [hours,minutes]=row.end.split(':').map(Number);
-     return Number.isFinite(hours)&&Number.isFinite(minutes)&&hours*60+minutes>nowMinutes;
-    });
-    if(lesson)return {...lesson,uid:lesson.uid||[dateKey(date),lesson.start,lesson.title,lesson.type].join(':'),
-     subject:lesson.title,date:dateKey(date),type:lesson.type,homeKind:'lesson'};
-   }
-  }
-  const task=(state.tasks||[]).filter(row=>!row.done).sort((a,b)=>
-   (a.dueISO||'9999-12-31').localeCompare(b.dueISO||'9999-12-31'))[0];
-  return task?{...task,title:task.text,homeKind:'task'}:null;
+  const today=dateKey(new Date());
+  const event=(state.controlEvents||[]).filter(row=>row&&row.status==='planned'&&(!row.date||row.date>=today))
+   .sort((a,b)=>(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||
+    String(a.time||'').localeCompare(String(b.time||'')))[0];
+  return event?{...event,subject:event.courseName,homeKind:'control'}:null;
  }
  function openMaterial(item){
   const copy=item&&localCopy(item);
@@ -49,25 +35,22 @@
  window.paintSmartPreparationHome=root=>{
   const context=nearestHomeContext();
   if(!context){
-   root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Добавь расписание или учебную задачу — Орбита предложит материалы.</p>';
+   root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Нет ближайших запланированных МТК.</p><small>Добавь контрольное мероприятие — тогда Орбита предложит материалы для подготовки.</small>';
    return;
   }
   const result=calculate(context),rows=result.materials.slice(0,3);
   const date=context.date||context.dueISO||'';
-  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>${safe(context.homeKind==='lesson'?'Ближайшая пара':'Ближайшая задача')}</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' мат.':'Нет материалов'}</span></div>
-   <button type="button" class="home-preparation-context" data-home-preparation-open><b>${safe(context.subject||context.title||'Учёба')}</b><small>${safe(context.title||context.kind||'')}${date?' · '+safe(date):''}</small></button>
+  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>Ближайшее МТК</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' предп.':'Нет материалов'}</span></div>
+   <button type="button" class="home-preparation-context" data-home-preparation-open><b>${safe(context.title||'Контрольное мероприятие')}</b><small>${safe(context.courseName||'Дисциплина')}${date?' · '+safe(date):''}</small></button>
    <div class="home-preparation-materials">${rows.map(row=>`<button type="button" data-home-material="${safe(row.id)}"><span>${safe(row.material.title)}</span><small>${safe(row.reasons[0]||'Подходит по дисциплине')}</small></button>`).join('')||'<p>Пока нет подходящих материалов в сохранённом каталоге СДО.</p>'}</div>
    <div class="work-chips"><button type="button" data-home-preparation-all>${rows.length?'Открыть подборку':'Открыть СДО'}</button></div>`;
   root.querySelectorAll('[data-home-material]').forEach(button=>button.onclick=()=>openMaterial(
    state.sdo.items.find(item=>item.id===button.dataset.homeMaterial)));
-  root.querySelector('[data-home-preparation-open]').onclick=()=>{
-   if(context.homeKind==='task'&&context.workId)addTask(null,{workId:context.workId});
-   else showPage('pairs');
-  };
+  root.querySelector('[data-home-preparation-open]').onclick=()=>showControlEvent(context.id);
   root.querySelector('[data-home-preparation-all]').onclick=()=>{
-   if(!rows.length){window.openSdo?.();return}
-   modal('<h2>Автоподготовка</h2><p>'+safe(context.subject||context.title||'Учёба')+'</p><div id="smart-home-full"></div>');
-   window.appendSmartPreparation($('#smart-home-full'),context,{workId:context.workId||''});
+   if(!rows.length){showControlEvent(context.id);return}
+   modal('<h2>Автоподготовка к МТК</h2><p>'+safe(context.title)+' · '+safe(context.courseName)+'</p><div id="smart-home-full"></div>');
+   window.appendSmartPreparation($('#smart-home-full'),context,{workId:context.taskId||''});
   };
  };
  function remember(context,id,value){
@@ -102,8 +85,8 @@
   root.querySelector('[data-smart-control]')?.addEventListener('click',()=>showControlEvent(result.controlEvents[0].id));
  }
  function paint(root,context,selected,onAttach){
-  const result=calculate(context),limit=root.dataset.expanded==='true'?50:5,rows=result.materials.slice(0,limit);
-  root.innerHTML=`<div class="smart-preparation-title"><div><h3>Подходящие материалы</h3><small>Локальный подбор по сохранённому каталогу</small></div></div>
+  const result=calculate(context),limit=root.dataset.expanded==='true'?12:5,rows=result.materials.slice(0,limit);
+  root.innerHTML=`<div class="smart-preparation-title"><div><h3>Предположительные материалы к МТК</h3><small>Только файлы по дисциплине; связь с темой может быть неточной</small></div></div>
    ${result.controlEvents.length?`<button type="button" class="smart-control" data-smart-control>Ближайшее МТК: ${safe(result.controlEvents[0].title)}${result.controlEvents[0].date?' · '+safe(result.controlEvents[0].date):''}</button>`:''}
    <div class="smart-preparation-list">${rows.map(row=>card(row,selected,context)).join('')||'<p>Пока нет подходящих материалов в сохранённом каталоге.</p>'}</div>
    <div class="work-chips"><button type="button" data-smart-attach${selected.size?'':' disabled'}>Скачать и прикрепить выбранное${selected.size?' · '+selected.size:''}</button>

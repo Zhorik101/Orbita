@@ -8,7 +8,7 @@ const homeCatalog = {
  shortcuts:{name:'Быстрый доступ',icon:'↗',description:'Карты, заметки и инструменты'},
  today:{name:'Дата и группа',icon:'☀',description:'Сегодняшний день и твоя группа'},
  next:{name:'Ближайшая пара',icon:'✦',description:'Занятие, время и аудитория',selector:'.next-card'},
- preparation:{name:'Автоподготовка',icon:'✦',description:'Материалы к ближайшей паре или задаче'},
+ preparation:{name:'Автоподготовка',icon:'✦',description:'Предположительные материалы к ближайшему МТК'},
  schedule:{name:'Расписание',icon:'▦',description:'Дни недели и список занятий',selector:'.schedule-panel'},
  pairs:{name:'Пары за день',icon:'▤',description:'Короткая сводка учебного дня',selector:'.stat-card:not(.free)'},
  break:{name:'Перерыв',icon:'☕',description:'Время, чтобы выдохнуть',selector:'.stat-card.free'},

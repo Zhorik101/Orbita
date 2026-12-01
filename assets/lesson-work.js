@@ -33,8 +33,7 @@ function attachLessonWork(context){activeLessonWork=context;let panel=$('#lesson
  const map=document.createElement('button');map.className='settings-link';
  map.textContent='Найти аудиторию '+context.lesson.room+' на карте';
  map.onclick=()=>openLessonRoom(context.lesson);panel.before(map);
- }appendHideSubgroup(context,panel);paintLessonWork();window.appendSmartPreparation?.(panel,{...context.lesson,
-  uid:context.lesson.uid,subject:context.lesson.title,date:context.key,type:context.lesson.type})}
+ }appendHideSubgroup(context,panel);paintLessonWork()}
 const pairDetailsBeforeWork=openPairDetails;openPairDetails=function(key,index){pairDetailsBeforeWork(key,index);const lesson=pairsData(new Date(key+'T12:00:00'))[Number(index)];if(lesson&&$('#pair-note'))attachLessonWork({key,index:Number(index),lesson,home:false})};
 const homeDetailsBeforeWork=showLesson;showLesson=function(day,index){homeDetailsBeforeWork(day,index);const lesson=dayData(Number(day))[Number(index)];if(lesson&&$('#note'))attachLessonWork({day:Number(day),index:Number(index),lesson,key:dateKey(dateAt(Number(day))),home:true})};
 const pairCardBeforeWorkBadges=pairCard;pairCard=function(lesson,date,next){const count=worksForLesson(lesson).length;let html=pairCardBeforeWorkBadges(lesson,date,next).replace(' data-pair-open=',' data-work-course="'+safe(lesson.title)+'" data-pair-open=');if(count)html=html.replace('</h3>',' <span class="pair-work-count">Работ: '+count+'</span></h3>');return html};

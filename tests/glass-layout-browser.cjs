@@ -25,8 +25,8 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('[data-card="preparation"]').innerText(),/Автоподготовка/);
   await page.evaluate(()=>{
    state.officialGroup=null;state.pinnedGroup=null;
-   state.tasks=[{workId:'work_fixture',text:'Практическая №7',kind:'Практическая',subject:'Органическая химия',number:'7',dueISO:'2026-12-08',done:false}];
-   state.sdo.items=[{id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'file',
+   state.controlEvents=[{id:'mtk_fixture',courseName:'Органическая химия',title:'Контрольная №7',type:'exam',status:'planned',date:'2099-12-08',notes:'Темы 5–7'}];
+   state.sdo.items=[{id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'material',
     url:'https://online-edu.mirea.ru/pluginfile.php/7/file.pdf',discipline:{name:'Органическая химия'}}];
    window.refreshSmartPreparationHome();
   });

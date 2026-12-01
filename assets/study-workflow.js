@@ -158,9 +158,6 @@ addTask=function(subjectPreset, options={}){
  const snapshot=()=>({workId:original?.workId||'',kind,subject:custom||subject,title:titleInput.value,
   dueISO:due,number:$('#work-number')?.value||'',comment:$('#work-comment')?.value||'',major:$('#work-major')?.checked||false,
   deadlineReminder:$('#work-deadline-reminder')?.value||'',fileIds:[...fileIds],source});
- const refreshPreparation=window.mountSmartTaskPreparation?.(extra,snapshot,fileIds,paintFiles);
- for(const input of [kindInput,subjectInput,titleInput,$('#work-number'),$('#work-comment')])input?.addEventListener('input',()=>refreshPreparation?.());
- $('#work-dates').addEventListener('click',()=>refreshPreparation?.());
  $('#work-find-sdo').onclick=()=>window.openStudyMaterialPicker?.(snapshot());
  $('#work-deadline-reminder').value=draft.deadlineReminder??original?.deadlineReminder??'';
  dueChanged=false;

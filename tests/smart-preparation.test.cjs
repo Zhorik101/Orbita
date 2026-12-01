@@ -37,8 +37,11 @@ const material=(id,title,discipline,extra={})=>({
   date:'2026-12-10',status:'planned',taskId:'work_1',notes:'Темы 5–7'};
  const context={workId:'work_1',subject:'Органическая химия',kind:'Подготовка',dueISO:'2026-12-09'};
  const catalog=[
-  material('lecture-6','Лекция №6.pdf',{name:'Органическая химия',term:3},{section:'Лекции'}),
-  material('practice-7','Практическая №7.pdf',{name:'Органическая химия',term:3},{section:'Практики'})
+  material('lecture-6','Лекция №6.pdf',{name:'Органическая химия',term:3},{section:'Лекции',kind:'lecture'}),
+  material('practice-7','Практическая №7.pdf',{name:'Органическая химия',term:3},{section:'Практики',kind:'practice'}),
+  material('generic-book','Литература. Основы химической физики.pdf',{name:'Органическая химия',term:3},{kind:'material'}),
+  material('webinar','Лабораторная №7 Вебинар MTS-LINK',{name:'Органическая химия',term:3},{kind:'other'}),
+  material('folder','Лабораторные работы №7 Папка',{name:'Органическая химия',term:3},{kind:'folder'})
  ];
  const result=model.recommendMaterials(context,[],[],[event],catalog,{},{
   disciplineOf:item=>item.discipline,now:'2026-12-01'
@@ -46,6 +49,9 @@ const material=(id,title,discipline,extra={})=>({
  assert.equal(result.controlEvents[0].id,event.id);
  assert.ok(result.materials.some(row=>row.id==='lecture-6'));
  assert.ok(result.materials.some(row=>row.id==='practice-7'));
+ assert(!result.materials.some(row=>row.id==='webinar'));
+ assert(!result.materials.some(row=>row.id==='folder'));
+ assert(!result.materials.some(row=>row.id==='generic-book'));
 }
 
 {
