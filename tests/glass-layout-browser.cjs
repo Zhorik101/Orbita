@@ -25,11 +25,20 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('[data-card="preparation"]').innerText(),/Автоподготовка/);
   await page.evaluate(()=>{
    state.officialGroup=null;state.pinnedGroup=null;
-   state.controlEvents=[{id:'mtk_fixture',courseName:'Органическая химия',title:'Контрольная №7',type:'exam',status:'planned',date:'2099-12-08',notes:'Темы 5–7'}];
-   state.sdo.items=[{id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'material',
-    url:'https://online-edu.mirea.ru/pluginfile.php/7/file.pdf',discipline:{name:'Органическая химия'}}];
+   state.controlEvents=[];
+   state.tasks=[
+    {workId:'work_manual',text:'Контрольная вручную',kind:'Контрольная',subject:'Физика',dueISO:'2099-12-02',done:false},
+    {workId:'work_fixture',text:'Контрольная №7',kind:'Контрольная',subject:'Органическая химия',dueISO:'2099-12-08',comment:'Темы 5–7',sdoUrl:'https://online-edu.mirea.ru/mod/assign/view.php?id=77',done:false}
+   ];
+   state.sdo.items=[
+    {id:'sdo_assignment_7',title:'Контрольная работа №7',kind:'assignment',url:'https://online-edu.mirea.ru/mod/assign/view.php?id=77',discipline:{name:'Органическая химия'}},
+    {id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'material',
+     assignmentId:'sdo_assignment_7',url:'https://online-edu.mirea.ru/pluginfile.php/7/file.pdf',discipline:{name:'Органическая химия'}}
+   ];
    window.refreshSmartPreparationHome();
   });
+  assert.match(await page.locator('[data-card="preparation"]').innerText(),/Контрольная работа №7/);
+  assert.doesNotMatch(await page.locator('[data-card="preparation"]').innerText(),/Контрольная вручную/);
   await page.locator('[data-home-preparation-all]').click();
   const preparationLayout=await page.locator('#smart-home-full').evaluate(root=>{
    const item=root.querySelector('.smart-preparation-item'),title=item?.querySelector('b'),checkbox=item?.querySelector('input');

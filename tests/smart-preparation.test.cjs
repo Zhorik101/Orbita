@@ -55,6 +55,20 @@ const material=(id,title,discipline,extra={})=>({
 }
 
 {
+ const context={workId:'work_control',isControlContext:true,courseName:'Органическая химия',
+  subject:'Органическая химия',title:'Контрольная №7',notes:'Темы 5–7',date:'2026-12-08'};
+ const catalog=[
+  material('control-file','Практическая №7.pdf',{name:'Органическая химия'},{kind:'practice'}),
+  material('control-webinar','Практическая №7 Вебинар MTS-LINK',{name:'Органическая химия'},{kind:'other'}),
+  material('control-generic','Литература по химической физике.pdf',{name:'Органическая химия'},{kind:'material'})
+ ];
+ const result=model.recommendMaterials(context,[],[],[],catalog,{},{
+  disciplineOf:item=>item.discipline,now:'2026-12-01'
+ });
+ assert.deepEqual(result.materials.map(row=>row.id),['control-file']);
+}
+
+{
  const context={workId:'work_2',subject:'Органическая химия',kind:'Практическая',number:'7'};
  const item=material('rejected','Практическая №7.pdf',{name:'Органическая химия'});
  const rejected={relations:[{context:'task:work_2',materialId:'rejected',value:'reject',updated:1}]};

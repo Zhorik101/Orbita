@@ -22,10 +22,24 @@
  }
  function nearestHomeContext(){
   const today=dateKey(new Date());
-  const event=(state.controlEvents||[]).filter(row=>row&&row.status==='planned'&&(!row.date||row.date>=today))
-   .sort((a,b)=>(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||
-    String(a.time||'').localeCompare(String(b.time||'')))[0];
-  return event?{...event,subject:event.courseName,homeKind:'control'}:null;
+  const isControlItem=item=>{
+   if(!['assignment','quiz'].includes(item?.kind))return false;
+   const value=model.normalizeText(item.title);
+   return ['мтк','контрольн','тест','экзамен','зачет','коллоквиум'].some(word=>value.includes(word));
+  };
+  const link=value=>typeof canonicalSdoLink==='function'?canonicalSdoLink(value):String(value||'');
+  const candidates=(state.sdo.items||[]).filter(isControlItem).map(item=>{
+   const task=(state.tasks||[]).find(row=>row&&link(row.sdoUrl)===link(item.url));
+   if(task?.done||task?.dueISO&&task.dueISO<today)return null;
+   const discipline=disciplineOf(item);
+   return {id:'sdo-control:'+item.id,workId:task?.workId||'',taskId:task?.workId||'',
+    courseName:discipline?.name||task?.subject||'',subject:discipline?.name||task?.subject||'',
+    term:discipline?.term??null,title:item.title,date:task?.dueISO||'',time:'',notes:task?.comment||'',
+    assignmentId:item.id,sdoUrl:item.url,sdoItemId:item.id,homeKind:'control',controlSource:'sdo',
+    isControlContext:true};
+  }).filter(Boolean);
+  return candidates.sort((a,b)=>(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||
+   String(a.time||'').localeCompare(String(b.time||'')))[0]||null;
  }
  function openMaterial(item){
   const copy=item&&localCopy(item);
@@ -46,11 +60,15 @@
    <div class="work-chips"><button type="button" data-home-preparation-all>${rows.length?'Открыть подборку':'Открыть СДО'}</button></div>`;
   root.querySelectorAll('[data-home-material]').forEach(button=>button.onclick=()=>openMaterial(
    state.sdo.items.find(item=>item.id===button.dataset.homeMaterial)));
-  root.querySelector('[data-home-preparation-open]').onclick=()=>showControlEvent(context.id);
+  const openControl=()=>{
+   const item=state.sdo.items.find(row=>row.id===context.sdoItemId);
+   if(item)showSdoItem(item);
+  };
+  root.querySelector('[data-home-preparation-open]').onclick=openControl;
   root.querySelector('[data-home-preparation-all]').onclick=()=>{
-   if(!rows.length){showControlEvent(context.id);return}
+   if(!rows.length){openControl();return}
    modal('<h2>Автоподготовка к МТК</h2><p>'+safe(context.title)+' · '+safe(context.courseName)+'</p><div id="smart-home-full"></div>');
-   window.appendSmartPreparation($('#smart-home-full'),context,{workId:context.taskId||''});
+   window.appendSmartPreparation($('#smart-home-full'),context,{workId:context.workId||context.taskId||''});
   };
  };
  function remember(context,id,value){

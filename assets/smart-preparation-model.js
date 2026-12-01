@@ -112,7 +112,7 @@
   const controls=relatedControls(context,controlEvents,helpers.now);
   const linkedControl=controls.find(event=>event.taskId&&event.taskId===context.workId)||
    (context.id&&controlEvents.find(event=>event.id===context.id));
-  const mtkContext=!!linkedControl;
+  const mtkContext=context.isControlContext===true||!!linkedControl;
   const wantedNumber=Number(context.number)||numberOf([context.kind,context.title].join(' '));
   const noteNumbers=numbersOf(linkedControl?.notes||context.notes);
   const wantedType=contextType(context),contextDate=context.dueISO||context.date;
