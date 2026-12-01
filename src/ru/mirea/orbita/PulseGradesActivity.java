@@ -78,8 +78,7 @@ public final class PulseGradesActivity extends Activity {
             return;
         }
         if (attendanceLink != null) {
-            message("Подтверди личную отметку по отсканированному QR-коду.",
-                "Отметить посещение", () -> submitAttendance(session()));
+            submitAttendance(cookie);
         } else if (accountScreen) {
             message("Сессия МИРЭА доступна на этом устройстве.", "Готово", this::finish);
         } else {

@@ -165,8 +165,8 @@ public class MainActivity extends Activity {
     private void publishLauncherShortcuts() {
         android.content.pm.ShortcutManager manager = getSystemService(android.content.pm.ShortcutManager.class);
         if (manager == null) return;
-        Intent scanner = new Intent(this, MainActivity.class)
-            .setAction(ACTION_SHORTCUT_SCANNER)
+        Intent scanner = new Intent(this, AttendanceScannerActivity.class)
+            .setAction(Intent.ACTION_VIEW)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent schedule = new Intent(this, MainActivity.class)
             .setAction(ACTION_SHORTCUT_SCHEDULE)

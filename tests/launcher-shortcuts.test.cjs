@@ -5,6 +5,7 @@ assert.match(source,/setDynamicShortcuts\(java\.util\.List\.of\(scannerShortcut,
 assert.match(source,/"attendance_scanner"/);
 assert.match(source,/setShortLabel\("Сканер"\)/);
 assert.match(source,/setShortLabel\("Расписание"\)/);
+assert.match(source,/new Intent\(this, AttendanceScannerActivity\.class\)/);
 assert.match(source,/ACTION_SHORTCUT_SCANNER\.equals\(intent\.getAction\(\)\)/);
 assert.match(source,/AttendanceScannerActivity\.class/);
 assert.match(source,/putExtra\("page", "pairs"\)/);

@@ -26,7 +26,13 @@
    const today=new Date();today.setHours(12,0,0,0);
    for(let offset=0;offset<=14;offset++){
     const date=new Date(today);date.setDate(date.getDate()+offset);
-    const lesson=officialLessons(target,date).find(row=>!row.cancelled&&!row.hidden);
+    const nowMinutes=today.getHours()*60+today.getMinutes();
+    const lesson=officialLessons(target,date).find(row=>{
+     if(row.cancelled||row.hidden)return false;
+     if(offset!==0||!row.end)return true;
+     const [hours,minutes]=row.end.split(':').map(Number);
+     return Number.isFinite(hours)&&Number.isFinite(minutes)&&hours*60+minutes>nowMinutes;
+    });
     if(lesson)return {...lesson,uid:lesson.uid||[dateKey(date),lesson.start,lesson.title,lesson.type].join(':'),
      subject:lesson.title,date:dateKey(date),type:lesson.type,homeKind:'lesson'};
    }
@@ -75,9 +81,9 @@
  function card(row,selected,context){
   const item=row.material,local=row.local?'Скачан':'Доступен в СДО';
   return `<article class="smart-preparation-item" data-smart-item="${safe(item.id)}">
-   <label><input type="checkbox" data-smart-select="${safe(item.id)}"${selected.has(item.id)?' checked':''}>
-   <span><b>${safe(item.title)}</b><small>${safe(sdoKinds[item.kind]||'Материал')} · ${safe(row.source)} · ${local}</small>
-   <small class="smart-reason">${safe(row.reasons.slice(0,2).join('. '))}</small></span></label>
+   <div class="smart-item-main"><input type="checkbox" aria-label="Выбрать ${safe(item.title)}" data-smart-select="${safe(item.id)}"${selected.has(item.id)?' checked':''}>
+   <div class="smart-item-copy"><b>${safe(item.title)}</b><small>${safe(sdoKinds[item.kind]||'Материал')} · ${safe(row.source)} · ${local}</small>
+   <small class="smart-reason">${safe(row.reasons.slice(0,2).join('. '))}</small></div></div>
    <div><span class="smart-confidence ${row.confidence}">${confidenceLabel[row.confidence]}</span>
    <button type="button" data-smart-open="${safe(item.id)}">Открыть</button>
    <button type="button" data-smart-confirm="${safe(item.id)}">Подходит</button>
@@ -129,9 +135,10 @@
  const style=document.createElement('style');style.textContent=`
  .smart-preparation{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:18px;background:color-mix(in srgb,var(--bg) 88%,var(--accent-soft))}
  .smart-preparation-title{display:flex;justify-content:space-between;gap:10px}.smart-preparation h3{font-size:14px;margin:0}.smart-preparation-title small,.smart-preparation-item small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
- .smart-control{width:100%;text-align:left;margin:10px 0;padding:10px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}.smart-preparation-item{padding:10px 0;border-top:1px solid var(--line)}
- .smart-preparation-item>label{display:flex;gap:9px;align-items:flex-start}.smart-preparation-item>label>span{flex:1;min-width:0}.smart-preparation-item b{font-size:12px;overflow-wrap:anywhere}.smart-reason{line-height:1.45!important}
- .smart-preparation-item>div{display:flex;gap:7px;align-items:center;margin:6px 0 0 28px}.smart-preparation-item button{font-size:10px;min-height:32px}.smart-confidence{font-size:9px;padding:3px 6px;border-radius:8px;background:var(--line)}.smart-confidence.high{color:#26734d}.smart-confidence.low{color:var(--muted)}
+ .smart-control{width:100%;text-align:left;margin:10px 0;padding:10px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}.smart-preparation-item{width:100%;min-width:0;padding:12px 0;border-top:1px solid var(--line);overflow:hidden}
+ .smart-item-main{display:flex!important;gap:10px!important;align-items:flex-start!important;width:100%;min-width:0;margin:0!important}.smart-item-main>input{display:block;flex:0 0 18px;width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;margin:2px 0 0!important}.smart-item-copy{display:block!important;flex:1;min-width:0;margin:0!important}.smart-preparation-item b{display:block;font-size:12px;line-height:1.4;overflow-wrap:anywhere}.smart-reason{line-height:1.45!important}
+ .smart-preparation-item>div:last-child{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:8px 0 0 28px}.smart-preparation-item button{font-size:10px;min-height:32px}.smart-confidence{font-size:9px;padding:3px 6px;border-radius:8px;background:var(--line)}.smart-confidence.high{color:#26734d}.smart-confidence.low{color:var(--muted)}
+ #smart-home-full{width:100%;min-width:0;box-sizing:border-box}#smart-home-full>.smart-preparation{width:100%;min-width:0;box-sizing:border-box;margin:8px 0}dialog:has(#smart-home-full){overflow-x:hidden}
  .home-preparation{padding:18px!important;min-height:180px!important}.home-preparation .section-title{align-items:flex-start}.home-preparation .section-title small{display:block;color:var(--muted);font-size:9px;margin-top:4px}.home-preparation-context{display:block;width:100%;text-align:left;padding:10px 0}.home-preparation-context b{display:block;font-size:13px}.home-preparation-context small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.home-preparation-materials{display:grid;gap:6px}.home-preparation-materials>button{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:9px 10px;border:1px solid var(--line);border-radius:11px}.home-preparation-materials>button span{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.home-preparation-materials>button small{font-size:8px;color:var(--muted);max-width:42%;text-align:right}.home-preparation-materials>p{font-size:10px;color:var(--muted);line-height:1.55}.home-preparation .work-chips{margin-top:8px}
  `;document.head.append(style);
  window.refreshSmartPreparationHome?.();

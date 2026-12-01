@@ -23,6 +23,24 @@ const {chromium}=require('playwright');
   });
   assert.equal(await page.locator('[data-card="preparation"]').count(),1);
   assert.match(await page.locator('[data-card="preparation"]').innerText(),/Автоподготовка/);
+  await page.evaluate(()=>{
+   state.officialGroup=null;state.pinnedGroup=null;
+   state.tasks=[{workId:'work_fixture',text:'Практическая №7',kind:'Практическая',subject:'Органическая химия',number:'7',dueISO:'2026-12-08',done:false}];
+   state.sdo.items=[{id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'file',
+    url:'https://online-edu.mirea.ru/pluginfile.php/7/file.pdf',discipline:{name:'Органическая химия'}}];
+   window.refreshSmartPreparationHome();
+  });
+  await page.locator('[data-home-preparation-all]').click();
+  const preparationLayout=await page.locator('#smart-home-full').evaluate(root=>{
+   const item=root.querySelector('.smart-preparation-item'),title=item?.querySelector('b'),checkbox=item?.querySelector('input');
+   return {overflow:root.scrollWidth-root.clientWidth,itemHeight:item?.getBoundingClientRect().height,
+    titleWidth:title?.getBoundingClientRect().width,checkboxWidth:checkbox?.getBoundingClientRect().width};
+  });
+  assert(preparationLayout.overflow<=1,JSON.stringify(preparationLayout));
+  assert(preparationLayout.itemHeight<260,JSON.stringify(preparationLayout));
+  assert(preparationLayout.titleWidth>150,JSON.stringify(preparationLayout));
+  assert(preparationLayout.checkboxWidth<=20,JSON.stringify(preparationLayout));
+  await page.evaluate(()=>document.querySelector('#modal').close());
   await page.evaluate(()=>showPage('settings'));
   const navigation=page.getByRole('tablist',{name:'Разделы настроек'});
   assert.deepEqual(await navigation.getByRole('tab').allTextContents(),['Учёба','Оформление','Уведомления','Данные и справка']);
