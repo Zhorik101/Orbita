@@ -21,6 +21,8 @@ const {chromium}=require('playwright');
    window.orbitaSetInsets({top:20,bottom:26});
    courseGradeResult={schema:2,updated:Date.now(),courses:[{id:'fixture',term:3,name:'Органическая химия и основы анализа',total:42,maximum:100,categories:[]}]};
   });
+  assert.equal(await page.locator('[data-card="preparation"]').count(),1);
+  assert.match(await page.locator('[data-card="preparation"]').innerText(),/Автоподготовка/);
   await page.evaluate(()=>showPage('settings'));
   const navigation=page.getByRole('tablist',{name:'Разделы настроек'});
   assert.deepEqual(await navigation.getByRole('tab').allTextContents(),['Учёба','Оформление','Уведомления','Данные и справка']);

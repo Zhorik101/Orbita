@@ -6,7 +6,7 @@ const backupText=new TextEncoder();
 const backupSettings={
  group:'string',theme:'string',lightTheme:'string',compact:'boolean',appearanceMode:'string',glassEffect:'string',
  launcherIcon:'string',syncLauncherIcon:'boolean',attendanceScannerDock:'boolean',
- scheduleChangePush:'boolean',indoorCampus:'string',welcomeComplete:'boolean'
+ scheduleChangePush:'boolean',indoorCampus:'string',welcomeComplete:'boolean',smartPreparationIntroduced:'boolean'
 };
 const backupCollections={
  homeLayout:{id:'string',size:'string',detail:'string',height:'number'},

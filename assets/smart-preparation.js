@@ -20,6 +20,50 @@
   return model.recommendMaterials(context,scheduleWindow(context),state.tasks,state.controlEvents,state.sdo.items,
    preparationState(),{disciplineOf,isLocal:item=>!!localCopy(item)});
  }
+ function nearestHomeContext(){
+  const target=state.pinnedGroup||state.officialGroup;
+  if(typeof officialLessons==='function'&&target){
+   const today=new Date();today.setHours(12,0,0,0);
+   for(let offset=0;offset<=14;offset++){
+    const date=new Date(today);date.setDate(date.getDate()+offset);
+    const lesson=officialLessons(target,date).find(row=>!row.cancelled&&!row.hidden);
+    if(lesson)return {...lesson,uid:lesson.uid||[dateKey(date),lesson.start,lesson.title,lesson.type].join(':'),
+     subject:lesson.title,date:dateKey(date),type:lesson.type,homeKind:'lesson'};
+   }
+  }
+  const task=(state.tasks||[]).filter(row=>!row.done).sort((a,b)=>
+   (a.dueISO||'9999-12-31').localeCompare(b.dueISO||'9999-12-31'))[0];
+  return task?{...task,title:task.text,homeKind:'task'}:null;
+ }
+ function openMaterial(item){
+  const copy=item&&localCopy(item);
+  if(copy)window.OrbitaAndroid?.openSdoFile?.(copy.id);
+  else if(item?.url)window.OrbitaAndroid?.openSdoPortal?.(item.url);
+ }
+ window.paintSmartPreparationHome=root=>{
+  const context=nearestHomeContext();
+  if(!context){
+   root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Добавь расписание или учебную задачу — Орбита предложит материалы.</p>';
+   return;
+  }
+  const result=calculate(context),rows=result.materials.slice(0,3);
+  const date=context.date||context.dueISO||'';
+  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>${safe(context.homeKind==='lesson'?'Ближайшая пара':'Ближайшая задача')}</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' мат.':'Нет материалов'}</span></div>
+   <button type="button" class="home-preparation-context" data-home-preparation-open><b>${safe(context.subject||context.title||'Учёба')}</b><small>${safe(context.title||context.kind||'')}${date?' · '+safe(date):''}</small></button>
+   <div class="home-preparation-materials">${rows.map(row=>`<button type="button" data-home-material="${safe(row.id)}"><span>${safe(row.material.title)}</span><small>${safe(row.reasons[0]||'Подходит по дисциплине')}</small></button>`).join('')||'<p>Пока нет подходящих материалов в сохранённом каталоге СДО.</p>'}</div>
+   <div class="work-chips"><button type="button" data-home-preparation-all>${rows.length?'Открыть подборку':'Открыть СДО'}</button></div>`;
+  root.querySelectorAll('[data-home-material]').forEach(button=>button.onclick=()=>openMaterial(
+   state.sdo.items.find(item=>item.id===button.dataset.homeMaterial)));
+  root.querySelector('[data-home-preparation-open]').onclick=()=>{
+   if(context.homeKind==='task'&&context.workId)addTask(null,{workId:context.workId});
+   else showPage('pairs');
+  };
+  root.querySelector('[data-home-preparation-all]').onclick=()=>{
+   if(!rows.length){window.openSdo?.();return}
+   modal('<h2>Автоподготовка</h2><p>'+safe(context.subject||context.title||'Учёба')+'</p><div id="smart-home-full"></div>');
+   window.appendSmartPreparation($('#smart-home-full'),context,{workId:context.workId||''});
+  };
+ };
  function remember(context,id,value){
   const prefs=preparationState(),key=context.workId?'task:'+context.workId:context.id?'event:'+context.id:context.uid?'lesson:'+context.uid:'';
   if(!key)return;
@@ -88,5 +132,7 @@
  .smart-control{width:100%;text-align:left;margin:10px 0;padding:10px;border-radius:12px;background:var(--accent-soft);color:var(--accent)}.smart-preparation-item{padding:10px 0;border-top:1px solid var(--line)}
  .smart-preparation-item>label{display:flex;gap:9px;align-items:flex-start}.smart-preparation-item>label>span{flex:1;min-width:0}.smart-preparation-item b{font-size:12px;overflow-wrap:anywhere}.smart-reason{line-height:1.45!important}
  .smart-preparation-item>div{display:flex;gap:7px;align-items:center;margin:6px 0 0 28px}.smart-preparation-item button{font-size:10px;min-height:32px}.smart-confidence{font-size:9px;padding:3px 6px;border-radius:8px;background:var(--line)}.smart-confidence.high{color:#26734d}.smart-confidence.low{color:var(--muted)}
+ .home-preparation{padding:18px!important;min-height:180px!important}.home-preparation .section-title{align-items:flex-start}.home-preparation .section-title small{display:block;color:var(--muted);font-size:9px;margin-top:4px}.home-preparation-context{display:block;width:100%;text-align:left;padding:10px 0}.home-preparation-context b{display:block;font-size:13px}.home-preparation-context small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.home-preparation-materials{display:grid;gap:6px}.home-preparation-materials>button{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;padding:9px 10px;border:1px solid var(--line);border-radius:11px}.home-preparation-materials>button span{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.home-preparation-materials>button small{font-size:8px;color:var(--muted);max-width:42%;text-align:right}.home-preparation-materials>p{font-size:10px;color:var(--muted);line-height:1.55}.home-preparation .work-chips{margin-top:8px}
  `;document.head.append(style);
+ window.refreshSmartPreparationHome?.();
 })();

@@ -8,6 +8,7 @@ const homeCatalog = {
  shortcuts:{name:'Быстрый доступ',icon:'↗',description:'Карты, заметки и инструменты'},
  today:{name:'Дата и группа',icon:'☀',description:'Сегодняшний день и твоя группа'},
  next:{name:'Ближайшая пара',icon:'✦',description:'Занятие, время и аудитория',selector:'.next-card'},
+ preparation:{name:'Автоподготовка',icon:'✦',description:'Материалы к ближайшей паре или задаче'},
  schedule:{name:'Расписание',icon:'▦',description:'Дни недели и список занятий',selector:'.schedule-panel'},
  pairs:{name:'Пары за день',icon:'▤',description:'Короткая сводка учебного дня',selector:'.stat-card:not(.free)'},
  break:{name:'Перерыв',icon:'☕',description:'Время, чтобы выдохнуть',selector:'.stat-card.free'},
@@ -18,7 +19,7 @@ if(window.OrbitaAndroid?.openAttendanceScanner){
  homeCatalog.attendanceQr={name:'QR посещения',icon:'⌗',description:'Открыть сканер для отметки на паре'};
 }
 const defaultHomeLayout = [
- {id:'next',size:'large'},{id:'pairs',size:'small'},
+ {id:'next',size:'large'},{id:'preparation',size:'large'},{id:'pairs',size:'small'},
  {id:'break',size:'small'},...(homeCatalog.attendanceQr?[{id:'attendanceQr',size:'large',detail:'compact'}]:[]),{id:'schedule',size:'large'},
  {id:'tasks',size:'large'},{id:'note',size:'large'}
 ];
@@ -28,6 +29,13 @@ function normalizeHomeLayout(input){
  return input.filter(x=>x&&homeCatalog[x.id]&&!seen.has(x.id)&&seen.add(x.id)).map(x=>({id:x.id,size:x.size==='small'?'small':'large',...(['compact','normal','expanded'].includes(x.detail)?{detail:x.detail}:{}),...(Number.isFinite(x.height)?{height:Math.max(180,Math.min(['pairs','break'].includes(x.id)?360:640,x.height))}:{})}));
 }
 state.homeLayout=normalizeHomeLayout(state.homeLayout);
+if(!state.smartPreparationIntroduced){
+ if(!state.homeLayout.some(card=>card.id==='preparation')){
+  const nextIndex=state.homeLayout.findIndex(card=>card.id==='next');
+  state.homeLayout.splice(nextIndex<0?0:nextIndex+1,0,{id:'preparation',size:'large'});
+ }
+ state.smartPreparationIntroduced=true;
+}
 if(homeCatalog.attendanceQr&&!state.attendanceQrIntroduced){
  if(!state.homeLayout.some(card=>card.id==='attendanceQr')){
   const scheduleIndex=state.homeLayout.findIndex(card=>card.id==='schedule');
@@ -58,6 +66,14 @@ function renderHomeNote(){
  text.textContent=state.homeNote||'Что важно сегодня? Запиши здесь — и это останется под рукой.';
  text.classList.toggle('placeholder',!state.homeNote);
 }
+function renderSmartPreparationCard(){
+ const root=homeCards.get('preparation')?.querySelector('[data-extra="preparation"]');
+ if(!root)return;
+ root.classList.add('home-preparation');
+ if(window.paintSmartPreparationHome)window.paintSmartPreparationHome(root);
+ else root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Подбираем материалы к ближайшей паре…</p>';
+}
+window.refreshSmartPreparationHome=renderSmartPreparationCard;
 function commitHomeLayout(){
  const previous=state.homeLayout;
  state.homeLayout=homeDraft.map(x=>({...x}));
@@ -120,6 +136,7 @@ function renderHome(){
  if(homeEditing){const add=document.createElement('button');add.className='home-add-tile';add.innerHTML='<span>+</span>Добавить карточку';add.onclick=openHomeCatalog;homeGrid.appendChild(add)}
  homeEmpty.hidden=layout.length>0||homeEditing;
  renderHomeNote();
+ renderSmartPreparationCard();
 }
 function openHomeCatalog(){
  if(!homeEditing)startHomeEdit();
