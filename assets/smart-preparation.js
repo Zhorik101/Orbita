@@ -25,32 +25,30 @@
  function nearestHomeContext(){
   const today=moscowParts(new Date()).date;
   const link=value=>typeof canonicalSdoLink==='function'?canonicalSdoLink(value):String(value||'');
-  const controls=(state.sdo.items||[]).filter(item=>moodleControl(item));
-  const matchKey=(title,subject)=>subject&&JSON.stringify([normalizeSdoTitle(title),normalizeSdoTitle(shortSubject(subject))]);
-  const itemKey=item=>matchKey(sdoDisplayTitle(item.title,item.kind,true),disciplineOf(item)?.name||
-   state.sdo.items.find(course=>course.kind==='course'&&course.id===item.courseId)?.title);
-  const uniqueItems=new Map(),uniqueTasks=new Map();
-  function index(map,key,row){if(key)map.set(key,map.has(key)?null:row)}
-  for(const item of controls)index(uniqueItems,itemKey(item),item);
-  for(const task of state.tasks||[])if(!task.sdoUrl)index(uniqueTasks,matchKey(task.text,task.subject),task);
-  const candidates=controls.map(item=>{
+  const tasks=state.tasks||[],events=state.controlEvents||[];
+  const validDay=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+   Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+  const candidates=(state.sdo.items||[]).flatMap(item=>{
+   if(moodleControl(item)!=='confirmed'||item.deleted||item.unavailable)return [];
    const url=link(item.url);
-   const task=url&&(state.tasks||[]).find(row=>row&&link(row.sdoUrl)===url);
-   const key=itemKey(item);
-   const dateTask=task||(uniqueItems.get(key)===item&&uniqueTasks.get(key));
-   const official=item.dueAt||item.closesAt;
-   const imported=state.controlEvents.find(event=>event.sourceUrl===url);
-   const date=imported?.userEdited?imported.date:official?moscowParts(new Date(official)).date:dateTask?.done?'':dateTask?.dueISO||'';
-   if(dateTask?.done||imported?.status==='completed'||date&&date<today)return null;
+   const imported=url&&events.find(event=>link(event.sourceUrl)===url);
+   const task=(imported?.taskId&&tasks.find(row=>row.workId===imported.taskId))||
+    (url&&tasks.find(row=>link(row.sdoUrl)===url));
+   if(task?.done||imported?.status==='completed')return [];
+   const stamp=[item.dueAt,item.closesAt].find(value=>value&&Number.isFinite(Date.parse(value)));
+   const timing=stamp?moscowParts(new Date(stamp)):{};
+   const manual=validDay(imported?.date)&&imported.userEdited;
+   const date=manual?imported.date:timing.date||task?.dueISO;
+   if(!validDay(date)||date<today)return [];
+   const dateLabel=manual?'дата МТК':timing.date?'срок СДО':'срок из задачи';
    const discipline=disciplineOf(item);
-   return {id:'sdo-control:'+item.id,workId:task?.workId||'',taskId:task?.workId||'',
+   return [{id:'sdo-control:'+item.id,workId:task?.workId||'',taskId:task?.workId||'',
     courseName:discipline?.name||sourceControlFields(item).courseName,subject:discipline?.name||task?.subject||'',
-    term:discipline?.term??null,title:item.title,date,official,classification:moodleControl(item),time:official?moscowParts(new Date(official)).time:'',notes:task?.comment||'',
+    term:discipline?.term??null,title:item.title,date,dateLabel,time:(manual?imported.time:timing.time)||'',notes:task?.comment||'',
     assignmentId:item.id,sdoUrl:item.url,sdoItemId:item.id,homeKind:'control',controlSource:'sdo',
-    isControlContext:true};
-  }).filter(Boolean);
-  return candidates.sort((a,b)=>(a.date||'9999-12-31').localeCompare(b.date||'9999-12-31')||
-   String(a.time||'').localeCompare(String(b.time||'')))[0]||null;
+    isControlContext:true}];
+  });
+  return candidates.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))[0]||null;
  }
  function openMaterial(item){
   const copy=item&&localCopy(item);
@@ -63,11 +61,11 @@
    root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Нет ближайших запланированных МТК.</p><small>Обнови каталог курсов в СДО, чтобы проверить задания и тесты.</small>';
    return;
   }
-  const result=calculate(context),rows=result.materials.slice(0,3);
+  const rows=calculate(context).materials.filter(row=>row.confidence==='high').slice(0,3);
   const date=context.date||context.dueISO||'';
-  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>${(context.classification==='suggested'?'Возможно МТК':'МТК из СДО')+(date?(context.official?' · срок СДО':' · срок из задачи'):' · дата неизвестна')}</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' предп.':'Нет материалов'}</span></div>
+  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>МТК из СДО · ${safe(context.dateLabel)}</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?'Файлов: '+rows.length:'Нет материалов'}</span></div>
    <button type="button" class="home-preparation-context" data-home-preparation-open><b>${safe(context.title||'Контрольное мероприятие')}</b><small>${safe(context.courseName||'Дисциплина')}${date?' · '+safe(date):''}</small></button>
-   <div class="home-preparation-materials">${rows.map(row=>`<button type="button" data-home-material="${safe(row.id)}"><span>${safe(row.material.title)}</span><small>${safe(row.reasons[0]||'Подходит по дисциплине')}</small></button>`).join('')||'<p>Пока нет подходящих материалов в сохранённом каталоге СДО.</p>'}</div>
+   <div class="home-preparation-materials">${rows.map(row=>`<button type="button" data-home-material="${safe(row.id)}"><span>${safe(row.material.title)}</span><small>${safe(row.reasons[0]||'Подходит по дисциплине')}</small></button>`).join('')||'<p>Пока нет подтверждённых материалов к этому МТК.</p>'}</div>
    <div class="work-chips"><button type="button" data-home-preparation-all>${rows.length?'Открыть подборку':'Открыть СДО'}</button></div>`;
   root.querySelectorAll('[data-home-material]').forEach(button=>button.onclick=()=>openMaterial(
    state.sdo.items.find(item=>item.id===button.dataset.homeMaterial)));
