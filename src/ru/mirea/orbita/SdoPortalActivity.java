@@ -378,7 +378,7 @@ public final class SdoPortalActivity extends Activity {
         if(auto && scannedPage!=null && !scannedPage.url().equals(course))return;
         boolean inside = course.contains("/course/view.php?");
         String path = java.net.URI.create(page).getPath();
-        boolean attachments = path.equals("/mod/assign/view.php") || path.equals("/mod/folder/view.php") || path.equals("/mod/page/view.php");
+        boolean attachments = path.equals("/mod/quiz/view.php") || path.equals("/mod/assign/view.php") || path.equals("/mod/folder/view.php") || path.equals("/mod/page/view.php");
         if (!inside && !attachments && !"/my/".equals(path) && !"/my/courses.php".equals(path)) {
             showStatus("Открой «Мои курсы» или конкретный курс СДО для импорта ссылок.");
             return;
@@ -388,7 +388,7 @@ public final class SdoPortalActivity extends Activity {
             (() => {
               const inside = location.pathname === '/course/view.php';
               const folder = location.pathname === '/mod/folder/view.php';
-              const attachments = ['/mod/assign/view.php','/mod/folder/view.php','/mod/page/view.php'].includes(location.pathname);
+              const attachments = ['/mod/quiz/view.php','/mod/assign/view.php','/mod/folder/view.php','/mod/page/view.php'].includes(location.pathname);
               if (location.origin !== 'https://online-edu.mirea.ru' ||
                   (!inside && !attachments && !['/my/','/my/courses.php'].includes(location.pathname))) return '';
               const seen = new Set(), links = [];
@@ -406,11 +406,12 @@ public final class SdoPortalActivity extends Activity {
                 let url;
                 try { url = new URL(anchor.href); } catch { continue; }
                 if (url.origin !== location.origin || url.username || url.password) continue;
-                const file = (inside || attachments) && /^[/]pluginfile[.]php[/][0-9]+[/](mod_assign[/](introattachment|intro)|mod_folder[/]content|mod_resource[/]content|mod_page[/]content|course[/]section)[/].+/.test(url.pathname);
-                const valid = inside ? /^\\/mod\\/[a-z][a-z0-9_]{0,38}\\/view\\.php$/.test(url.pathname) : url.pathname === '/course/view.php';
+                const file = (inside || attachments) && /^[/]pluginfile[.]php[/][0-9]+[/](mod_quiz[/]intro|mod_assign[/](introattachment|intro)|mod_folder[/]content|mod_resource[/]content|mod_page[/]content|course[/]section)[/].+/.test(url.pathname);
+                const linkedFolder=attachments && !folder && url.pathname==='/mod/folder/view.php' && anchor.closest('#intro,[data-region="activity-description"]');
+                const valid = inside || linkedFolder ? /^\\/mod\\/[a-z][a-z0-9_]{0,38}\\/view\\.php$/.test(url.pathname) : url.pathname === '/course/view.php';
                 const ids = url.searchParams.getAll('id');
                 if (!displayed && (!file || !anchor.closest('#intro, [data-region="activity-description"], .foldertree, .submissionstatustable'))) continue;
-                if (!file && (attachments || !valid || ids.length !== 1 || !/^[0-9]{1,15}$/.test(ids[0]))) continue;
+                if (!file && (attachments && !linkedFolder || !valid || ids.length !== 1 || !/^[0-9]{1,15}$/.test(ids[0]))) continue;
                 const href = url.origin + url.pathname + (file ? '' : '?id=' + ids[0]);
                 let filename='';
                 if(file)try{filename=decodeURIComponent(url.pathname.split('/').pop())}catch{}
@@ -420,10 +421,24 @@ public final class SdoPortalActivity extends Activity {
                 const section = (anchor.closest('li.section,[data-sectionid]')?.querySelector('h2,h3,h4')?.textContent || '').replace(/\\s+/g,' ').trim().slice(0,100);
                 links.push({url:href,title,section});
               }
-              const assignment = location.pathname === '/mod/assign/view.php'
+              const assignment = attachments
                 ? document.querySelector('#intro, [data-region="activity-description"]') : null;
               const description = assignment?.innerText?.trim();
               if (description) links.push({description:description.slice(0,1000)});
+              if (attachments) {
+                const status=document.querySelector('.submissionstatustable .submissionstatussubmitted,.submissionstatustable .submissionstatusdraft');
+                if(status)links.push({submission:status.classList.contains('submissionstatussubmitted')?'submitted':'draft'});
+                const dates={};
+                for(const node of document.querySelectorAll('[data-region="activity-dates"] time[datetime], .activity-dates time[datetime], [data-region="activity-dates"] [data-timestamp]')){
+                  const label=node.parentElement.textContent.toLowerCase();
+                  const key=/срок сдачи|due:/.test(label)?'dueAt':/закры|заканчива|closes:/.test(label)?'closesAt':/откры|начало|opens:|opened:/.test(label)?'opensAt':'';
+                  const raw=node.getAttribute('datetime')||'';
+                  const ms=raw&&/(Z|[+-][0-9]{2}:[0-9]{2})$/i.test(raw)?Date.parse(raw):
+                    /^[0-9]{10}$/.test(node.dataset.timestamp||'')?Number(node.dataset.timestamp)*1000:NaN;
+                  if(key&&Number.isFinite(ms))dates[key]=new Date(ms).toISOString();
+                }
+                if(Object.keys(dates).length)links.push({dates});
+              }
               if (attachments && typeof MutationObserver==='function') {
                 const root=document.body;
                 if(root && window.__orbitaAttachmentRoot!==root){
@@ -458,13 +473,17 @@ public final class SdoPortalActivity extends Activity {
                 var links = new org.json.JSONArray();
                 var seen = new java.util.HashSet<String>();
                 String description="";
+                org.json.JSONObject dates=null;
+                String submission="";
                 boolean settling=false, emptyConfirmed=false;
                 for (int i=0;i<Math.min(125,rawLinks.length());i++) {
                     var item = rawLinks.optJSONObject(i);
                     if (item==null) continue;
                     if (item.optBoolean("settling")) { settling=true; continue; }
                     if (item.optBoolean("emptyConfirmed")) { emptyConfirmed=true; continue; }
-                    if (path.equals("/mod/assign/view.php") && item.has("description")) {
+                    if (attachments && item.has("submission")) { submission=item.optString("submission"); continue; }
+                    if (attachments && item.has("dates")) { dates=item.optJSONObject("dates"); continue; }
+                    if (attachments && item.has("description")) {
                         description=limited(item.optString("description"),1000);
                         continue;
                     }
@@ -472,7 +491,7 @@ public final class SdoPortalActivity extends Activity {
                     String file = inside || attachments ? SdoPortalLinks.fileLink(item.optString("url")) : "";
                     if (!file.isEmpty()) url=file;
                     String title=limited(item.optString("title"),180);
-                    if (url.isEmpty()||title.isEmpty()||(file.isEmpty()&&(attachments||inside==url.contains("/course/view.php?")))||!seen.add(url)) continue;
+                    if (url.isEmpty()||title.isEmpty()||(file.isEmpty()&&(attachments&&!url.contains("/mod/folder/view.php?")||!attachments&&inside==url.contains("/course/view.php?")))||!seen.add(url)) continue;
                     links.put(new org.json.JSONObject().put("url",url).put("title",title).put("section",limited(item.optString("section"),100)));
                 }
                 if (auto) {
@@ -494,11 +513,11 @@ public final class SdoPortalActivity extends Activity {
                         portal.postDelayed(() -> importVisibleLinks(true,attempt+1,version),650);
                         return;
                     }
-                    if (batch && syncPage!=null && links.length()==0 && ((description.isEmpty() && !emptyConfirmed) || settling)) {
+                    if (batch && syncPage!=null && links.length()==0 && ((description.isEmpty() && dates==null && !emptyConfirmed) || settling)) {
                         retryPages.add(syncPage);
                     }
                 }
-                if (links.length()==0 && description.isEmpty() && !(auto && syncPage != null)) {
+                if (links.length()==0 && description.isEmpty() && dates==null && !(auto && syncPage != null)) {
                     showStatus("На странице пока нет видимых ссылок. Проверь вход и фильтры СДО.");
                     if (auto && batch && syncPage == null && emptyConfirmed) advanceSync();
                     return;
@@ -506,6 +525,8 @@ public final class SdoPortalActivity extends Activity {
                 var payload = new org.json.JSONObject().put("course",inside?course:"").put("title",limited(portal.getTitle(),180)).put("links",links);
                 if (attachments) payload.put("parent",course);
                 if (attachments && links.length()==0 && emptyConfirmed) payload.put("empty",true);
+                if(!submission.isEmpty())payload.put("submission",submission);
+                if(dates!=null)payload.put("dates",dates);
                 if (!description.isEmpty()) payload.put("description",description);
                 if (auto && batch) {
                     if (syncPage == null && !inside) {
@@ -517,12 +538,16 @@ public final class SdoPortalActivity extends Activity {
                     } else if (attachments) {
                         payload.put("course",syncPage != null ? syncPage.course() : course).put("parent",syncPage != null ? syncPage.url() : course);
                         if (!appendSyncResult(payload)) return;
+                        for(int i=0;i<links.length();i++){
+                            String url=links.getJSONObject(i).getString("url");
+                            if(url.contains("/mod/folder/view.php?"))enqueueSync(url,payload.optString("course"),true);
+                        }
                     } else {
                         if (!appendSyncResult(payload)) return;
                         String parentCourse = syncPage != null ? syncPage.course() : course;
                         for (int i=links.length()-1;i>=0;i--) {
                             String url=links.getJSONObject(i).getString("url");
-                            if (url.contains("/mod/assign/view.php?") || url.contains("/mod/folder/view.php?") || url.contains("/mod/page/view.php?")) {
+                            if (url.contains("/mod/quiz/view.php?") || url.contains("/mod/assign/view.php?") || url.contains("/mod/folder/view.php?") || url.contains("/mod/page/view.php?")) {
                                 enqueueSync(url,parentCourse,true);
                             }
                         }
@@ -601,6 +626,7 @@ public final class SdoPortalActivity extends Activity {
         try {
             var remaining=new java.util.LinkedHashSet<SyncPage>();
             if (syncPage!=null) remaining.add(syncPage);
+            if (pausedSyncPage!=null) remaining.add(pausedSyncPage);
             remaining.addAll(syncQueue);
             remaining.addAll(retryPages);
             var resume=new org.json.JSONArray();
@@ -609,7 +635,7 @@ public final class SdoPortalActivity extends Activity {
                 resume.put(new org.json.JSONObject().put("url",page.url()).put("course",page.course()));
             }
             String payload = new org.json.JSONObject().put("pages",syncResults).put("resume",resume)
-                .put("files",foundFiles.size()).put("skipped",skipped+remaining.size()).toString();
+                .put("interruptedByLogin",pausedForAuth).put("files",foundFiles.size()).put("skipped",skipped+remaining.size()).toString();
             if(payload.length()<=200000) setResult(RESULT_OK,new Intent().putExtra("sdoImport",payload));
             else {
                 File result=File.createTempFile("sdo-scan-",".json",getCacheDir());
@@ -634,7 +660,7 @@ public final class SdoPortalActivity extends Activity {
                 String url=SdoPortalLinks.bookmark(entry.optString("url"));
                 String course=SdoPortalLinks.bookmark(entry.optString("course"));
                 if(!course.contains("/course/view.php?"))continue;
-                if(url.equals(course)||url.contains("/mod/assign/view.php?")||url.contains("/mod/folder/view.php?")
+                if(url.equals(course)||url.contains("/mod/quiz/view.php?")||url.contains("/mod/assign/view.php?")||url.contains("/mod/folder/view.php?")
                     ||url.contains("/mod/page/view.php?"))enqueueSync(url,course,false);
             }
         } catch (org.json.JSONException ignored) {}
@@ -663,7 +689,7 @@ public final class SdoPortalActivity extends Activity {
     }
     private void showStatus(String text) { status.setText(text); status.setVisibility(View.VISIBLE); }
     private void goBack() {
-        if (automaticSync && syncPage != null) { finishSync(); return; }
+        if (automaticSync && (syncPage != null || pausedForAuth)) { finishSync(); return; }
         if (portal != null && portal.canGoBack()) portal.goBack();
         else finish();
     }

@@ -35,7 +35,7 @@ const {chromium}=require('playwright');
     {id:'sdo_fixture_7',title:'Практическая работа №7 — очень длинное название учебного материала.pdf',kind:'material',
      assignmentId:'sdo_assignment_7',url:'https://online-edu.mirea.ru/pluginfile.php/7/file.pdf',discipline:{name:'Органическая химия'}}
    ];
-   window.refreshSmartPreparationHome();
+   showPage('settings'); showPage('schedule'); refreshWorkCards();
   });
   assert.match(await page.locator('[data-card="preparation"]').innerText(),/Контрольная работа №7/);
   assert.doesNotMatch(await page.locator('[data-card="preparation"]').innerText(),/Контрольная вручную/);
@@ -49,6 +49,15 @@ const {chromium}=require('playwright');
   assert(preparationLayout.itemHeight<260,JSON.stringify(preparationLayout));
   assert(preparationLayout.titleWidth>150,JSON.stringify(preparationLayout));
   assert(preparationLayout.checkboxWidth<=20,JSON.stringify(preparationLayout));
+  await page.evaluate(()=>{
+   const today=dateKey(new Date());
+   state.tasks.push({text:'Комплексная работа',subject:'ИТ в химии',dueISO:today,done:false});
+   state.sdo.items.unshift({id:'eng',kind:'quiz',title:'Онлайн-тест',url:'https://online-edu.mirea.ru/mod/quiz/view.php?id=99'},
+    {id:'chem',kind:'assignment',title:'Комплексная работа',discipline:{name:'Информационные технологии в химии'},
+     url:'https://online-edu.mirea.ru/mod/assign/view.php?id=98'});
+   refreshWorkCards();
+  });
+  assert.match(await page.locator('[data-home-preparation-open]').textContent(),/Комплексная работа/);
   await page.evaluate(()=>document.querySelector('#modal').close());
   await page.evaluate(()=>showPage('settings'));
   const navigation=page.getByRole('tablist',{name:'Разделы настроек'});

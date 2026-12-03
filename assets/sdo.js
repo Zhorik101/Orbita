@@ -105,9 +105,12 @@ window.orbitaSdoPortalImport=json=>{
   if(parent){
    const desc=(typeof result.description==='string'?result.description.trim().slice(0,1000):'');
    const empty=!!result.empty && !result.links.length;
-   const changed=(desc&&desc!==parent.description) || (empty !== !!parent.scannedEmpty);
+   const dates={};
+   for(const key of ['dueAt','opensAt','closesAt'])if(result.dates?.[key])dates[key]=result.dates[key];
+   if(['submitted','draft'].includes(result.submission))dates.submission=result.submission;
+   const changed=Object.keys(dates).some(key=>parent[key]!==dates[key])||(desc&&desc!==parent.description) || (empty !== !!parent.scannedEmpty);
    if(changed){
-    const updated={...parent,...(desc?{description:desc}:{}),scannedEmpty:empty};
+    const updated={...parent,updated:now,...dates,...(desc?{description:desc}:{}),scannedEmpty:empty};
     items[items.indexOf(parent)]=updated;seen.set(updated.url,updated);parent=updated;
    }
   }
@@ -129,16 +132,17 @@ window.orbitaSdoPortalImport=json=>{
     if(!file&&(!course||!path.startsWith('/mod/')))continue;
     const existing=seen.get(url);
     if(existing&&existing.source==='portal'){
-     const next={...existing,courseId:courseId||existing.courseId,moodleCourse:portalCourse||existing.moodleCourse,
+     const next={...existing,title:sdoDisplayTitle(row.title||existing.title,existing.kind,true),courseId:courseId||existing.courseId,moodleCourse:portalCourse||existing.moodleCourse,
       assignmentId:parent?.id||existing.assignmentId,section:row.section||parent?.section||existing.section};
-     if(next.courseId!==existing.courseId||next.moodleCourse!==existing.moodleCourse||
+     if(next.title!==existing.title||next.courseId!==existing.courseId||next.moodleCourse!==existing.moodleCourse||
         next.assignmentId!==existing.assignmentId||next.section!==existing.section){
-      items[items.indexOf(existing)]=next;seen.set(url,next);
+      next.updated=now;items[items.indexOf(existing)]=next;seen.set(url,next);
      }
     }else if(!existing)add(url,row.title,file?'material':types[module]||'other',courseId,row.section||parent?.section||'',parent?.id||'',portalCourse);
    }else if(!portalCourse&&url.includes('/course/view.php?'))add(url,row.title,'course');
   }
  }
+ const previousControls=new Set(state.sdo.items.filter(item=>moodleControl(item)).map(item=>item.url));
  const added=items.length-state.sdo.items.length;
  const updated=items.some((item,i)=>i<state.sdo.items.length&&item!==state.sdo.items[i]);
  if((added||updated)&&!saveSdo({...state.sdo,items}))return;
@@ -148,7 +152,9 @@ window.orbitaSdoPortalImport=json=>{
   paintSdo();
  }
  if(refreshedItem)showSdoItem(refreshedItem);
- if(batch){toast('Найдено файлов: '+(Number(payload.files)||0)+' · новых ссылок: '+added+' · пропущено страниц: '+(Number(payload.skipped)||0));return}
+ if(added||updated)refreshImportedControls();
+ if(batch){const controls=items.filter(item=>moodleControl(item));
+ toast((payload.interruptedByLogin?'Сканирование прервано на странице входа. ':payload.skipped||payload.resume?.length?'Сканирование неполное. ':'')+'МТК: '+controls.length+' · новых: '+controls.filter(item=>!previousControls.has(item.url)).length+' · требуют проверки: '+controls.filter(item=>moodleControl(item)==='suggested').length+' · файлов: '+(Number(payload.files)||0)+' · новых ссылок: '+added+' · пропущено страниц: '+(Number(payload.skipped)||0));return}
  toast(added?'Добавлено ссылок: '+added:updated?'Файлы привязаны к папке или заданию.':'Эти ссылки уже есть в каталоге или каталог заполнен.');
 };
 function sdoPortalActions(){
@@ -196,6 +202,7 @@ function sdoItemHtml(item){
  const label=item.document?(item.extension||'Файл').toUpperCase():(sdoKinds[item.kind]||sdoKinds.other);
  return `<article class="course-discipline sdo-item">
   <button type="button" class="sdo-item-title" data-sdo-item="${item.id}"><span class="sdo-title-row"><span class="sdo-kind-badge">${safe(label)}</span><span>${safe(sdoDisplayTitle(item.title,item.kind,item.source==='portal'))}</span></span>${courseChevron()}</button>
+  ${controlBadge(item)?'<small>'+safe(controlBadge(item))+(item.dueAt||item.closesAt?' · '+safe(controlDateLabel(moscowParts(new Date(item.dueAt||item.closesAt)))):'')+'</small>':''}
   ${sdoDownloadable(item)?sdoDownloadLink(item):''}
   <p>${safe(sdoItemText(item))}</p></article>`;
 }
@@ -518,12 +525,14 @@ function showSdoItem(item){
  const files=state.sdo.items.filter(row=>row.assignmentId===item.id);
  const linked=state.tasks.some(task=>(state.sdo.attachments[task.workId]||[]).includes(item.id));
  modal(`<h2>${safe(sdoDisplayTitle(item.title,item.kind,item.source==='portal'))}</h2><p>${safe(sdoItemText(item))}</p>${item.section?`<p>${safe(item.section)}</p>`:''}
+  ${['opensAt','closesAt','dueAt'].filter(k=>item[k]).map(k=>'<p>'+({opensAt:'Открытие',closesAt:'Закрытие',dueAt:'Срок сдачи'})[k]+' · '+safe(controlDateLabel(moscowParts(new Date(item[k]))))+'</p>').join('')}
+  ${item.submission?'<p>Состояние в СДО · '+(item.submission==='submitted'?'Сдано':'Черновик')+'</p>':''}
   ${item.description?`<details><summary>Условие из СДО</summary><p class="sdo-assignment-description">${safe(item.description)}</p></details>`:''}
   <div class="work-chips">
   ${item.document?file?'<button type="button" id="sdo-open-file">Открыть офлайн</button><button type="button" id="sdo-export-file">Экспорт файла</button><button type="button" id="sdo-remove-file">Удалить локальную копию</button>':
    '<p>Файл не входит в JSON-копию. Импортируй его с устройства, чтобы восстановить открытие.</p>':sdoDownloadable(item)?sdoDownloadLink(item):sdoExternal(item.url,'Открыть оригинал в СДО')}
   <button type="button" id="sdo-edit-item">Изменить</button>
-  ${['folder','page','assignment'].includes(item.kind)&&window.OrbitaAndroid?.syncSdoPortal?
+  ${['folder','page','assignment','quiz'].includes(item.kind)&&window.OrbitaAndroid?.syncSdoPortal?
    '<button type="button" id="sdo-sync-materials">Обновить файлы</button>':''}
   ${item.kind==='assignment'?`<button type="button" id="sdo-new-task">${linked?'Открыть связанную задачу':'Создать задачу с материалами'}</button>
    ${files.some(row=>sdoDownloadable(row)&&!sdoDeviceFiles.has(row.id)&&!state.sdo.items.some(copy=>copy.sourceId===row.id&&sdoDeviceFiles.has(copy.id)))&&window.OrbitaAndroid?.downloadSdoMaterial?'<button type="button" id="sdo-download-all">Скачать все материалы задания</button>':''}
@@ -533,8 +542,9 @@ function showSdoItem(item){
     `<li><span class="sdo-file-name">${safe(row.title)}</span>${sdoDownloadable(row)?
       sdoDownloadLink(row,'Скачать','Скачать «'+row.title+'»'):
       `<button type="button" data-assignment-material="${row.id}">Открыть</button>`}</li>`).join('')}</ul>`:''}
-  ${['folder','page','assignment'].includes(item.kind)&&!files.length?(item.scannedEmpty?'<p>Проверено — в СДО внутри пока нет файлов.</p>':'<p>Список файлов ещё не загружен. Нажми «Обновить файлы».</p>'):''}
+  ${['folder','page','assignment','quiz'].includes(item.kind)&&!files.length?(item.scannedEmpty?'<p>Проверено — в СДО внутри пока нет файлов.</p>':'<p>Список файлов ещё не загружен. Нажми «Обновить файлы».</p>'):''}
   <div id="sdo-pick-task"></div>`);
+ mountMoodleControlActions(item,$('#sdo-pick-task'));
  paintSdoTaskChoice($('#sdo-pick-task'),item,false);
  $('#sdo-edit-item').onclick=()=>editSdoItem(item);
  $('#sdo-sync-materials')?.addEventListener('click',()=>window.OrbitaAndroid.syncSdoPortal(item.url));

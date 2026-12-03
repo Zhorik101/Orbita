@@ -317,6 +317,60 @@ const {chromium}=require('playwright');
    return readStudyLocal(studyDraftKey)?.comment===editor.comment&&readStudyLocal(sdoAssignmentDownloadKey)===null;
   });
   assert(preserved,'Cancelling a standalone SDO download preserves the task draft');
+  const {mtkPages}=require('./sdo-portal-dom.test.cjs');
+  await page.evaluate(pages=>{
+   window.mtkFixture=JSON.stringify({pages});
+   orbitaSdoPortalImport(mtkFixture);
+   showSdoItem(state.sdo.items.find(row=>row.url.endsWith('id=204')));
+  },mtkPages);
+  const dialog=page.locator('#modal');
+  assert.match(await dialog.innerText(),/МТК · найдено в СДО/);
+  await dialog.getByRole('button',{name:'Добавить в мои МТК'}).click();
+  const importedMtk=await page.evaluate(()=>state.controlEvents.find(row=>row.moodleId==='204'));
+  assert.equal(importedMtk.date,'2026-12-10');
+  assert.equal(importedMtk.time,'00:30');
+  assert.equal(importedMtk.maximum,null);
+  assert.equal(importedMtk.materialIds.length,2);
+  assert.equal(await dialog.locator('[data-smart-select]').count(),2);
+  for(const id of importedMtk.materialIds)await dialog.locator('[data-smart-select="'+id+'"]').check();
+  await dialog.locator('[data-smart-attach]').click();
+  for(let n=0;n<2;n++){
+   await page.waitForFunction(()=>window.downloadCall?.id===readStudyLocal(studyDraftKey)?.active);
+   await page.evaluate(n=>{
+    const id=(n?'a':'b').repeat(64),source=downloadCall.id;
+    deviceFiles.push({id,name:'Файл '+n+'.pdf',extension:'pdf',size:10});
+    window.orbitaSdoDownloaded(source,id);
+   },n);
+   await page.waitForFunction(n=>readStudyLocal(studyDraftKey)?.fileIds.length===n,n+1);
+  }
+  assert.equal(await dialog.locator('[data-draft-files] .sdo-task-item').count(),2);
+  await dialog.locator('#save-work-template').click();
+  const savedTask=await page.evaluate(()=>{
+   const event=state.controlEvents.find(row=>row.moodleId==='204');
+   return {id:event.taskId,attachments:state.sdo.attachments[event.taskId],task:state.tasks.find(row=>row.workId===event.taskId)};
+  });
+  assert.equal(savedTask.attachments.length,2);
+  assert.equal(savedTask.task.sdoUrl,importedMtk.sourceUrl);
+  const roundTrip=await page.evaluate(async()=>{
+   const event=state.controlEvents.find(row=>row.moodleId==='204');
+   event.notes='Моя заметка';event.status='review';
+   const candidate=state.sdo.items.find(row=>row.url.endsWith('id=205'));
+   const inferred=moodleControl(candidate);
+   updateSdoItem({...candidate,controlDecision:'rejected'});
+   orbitaSdoPortalImport(mtkFixture);orbitaSdoPortalImport(JSON.stringify({pages:[],skipped:1}));
+   const backup=await parseProfileBackup(await createProfileBackup(state));
+   const restored=mergeProfileBackup(state,backup,false);
+   return {events:restored.controlEvents.filter(row=>row.moodleId==='204'),inferred,
+    decision:restored.sdo.items.find(row=>row.id===candidate.id).controlDecision};
+  });
+  assert.equal(roundTrip.inferred,'suggested');
+  assert.equal(roundTrip.decision,'rejected');
+  assert.equal(roundTrip.events.length,1);
+  assert.equal(roundTrip.events[0].notes,'Моя заметка');
+  assert.equal(roundTrip.events[0].status,'review');
+  assert.equal(roundTrip.events[0].taskId,savedTask.id);
+  await page.reload();
+  assert.equal(await page.evaluate(()=>state.controlEvents.filter(row=>row.moodleId==='204').length),1);
   assert.deepEqual(errors,[]);
   console.log('PASS saved SDO links, manual course structure, task linking, import cancellation, offline bridge, profile and mobile UI');
  }finally{await browser.close()}

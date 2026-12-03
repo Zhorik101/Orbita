@@ -120,12 +120,16 @@ function mergeProfileBackup(current, data, settings){
  const noteText=note=>JSON.stringify([note.title||'',note.body||'']);
  const {tasks,notebooks,notes,homeNote,controlEvents,debtMarks,academicRetakes,sdo,smartPreparation,...preferences}=data;
  const mergedTasks=addUnique(current.tasks,tasks,'workId',taskText);
+ const currentSdoIds=new Map((current.sdo?.items||[]).filter(row=>row.url).map(row=>[row.url,row.id]));
+ const restoredIds=new Map((sdo?.items||[]).filter(row=>currentSdoIds.has(row.url)).map(row=>[row.id,currentSdoIds.get(row.url)]));
+ const remap=id=>restoredIds.get(id)||id;
  const mergedEvents=typeof controlEventList==='function'?controlEventList([
   ...controlEventList(current.controlEvents),
   ...(controlEvents||[]).map(event=>{
    const incoming=tasks.find(task=>task.workId===event.taskId);
    const restored=mergedTasks.find(task=>task.workId===event.taskId);
-   return {...event,taskId:incoming&&restored&&taskText(incoming)===taskText(restored)?event.taskId:''};
+   const source=event.source==='sdo'?{sourceItemId:remap(event.sourceItemId),sourceCourseId:remap(event.sourceCourseId),materialIds:event.materialIds.map(remap)}:{};
+   return {...event,...source,taskId:incoming&&restored&&taskText(incoming)===taskText(restored)?event.taskId:''};
   })
  ]):undefined;
  const restoredMarks=typeof cleanDebtMarks==='function'?Object.fromEntries(
@@ -144,7 +148,7 @@ function mergeProfileBackup(current, data, settings){
   tasks:mergedTasks,
   ...(typeof mergeSdoProfiles==='function'?{sdo:mergeSdoProfiles(current.sdo,sdo,allowedSdoTasks)}:{}),
   ...(window.SmartPreparationModel?{smartPreparation:window.SmartPreparationModel.cleanPreferences({
-   relations:[...(current.smartPreparation?.relations||[]),...(smartPreparation?.relations||[])],
+   relations:[...(current.smartPreparation?.relations||[]),...(smartPreparation?.relations||[]).map(row=>({...row,materialId:remap(row.materialId),context:row.context.startsWith('event:')?'event:'+remap(row.context.slice(6)):row.context}))],
    review:{...(smartPreparation?.review||{}),...(current.smartPreparation?.review||{})}
   })}:{}),
   ...(mergedEvents?{controlEvents:mergedEvents}:{}),

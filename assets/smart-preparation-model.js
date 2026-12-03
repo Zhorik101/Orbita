@@ -168,5 +168,38 @@
   return {materials:out.sort((a,b)=>b.rawScore-a.rawScore||a.material.title.localeCompare(b.material.title,'ru')),
    controlEvents:controls.slice(0,5),relatedTasks:(Array.isArray(tasks)?tasks:[]).filter(task=>!task.done&&disciplineMatch(target,task,false).ok),generatedAt:Date.now()};
  }
- return {MAX_SCORE,normalizeText:text,extractNumber:numberOf,materialType,disciplineMatch,relatedControls,recommendMaterials,cleanPreferences};
+ function activityMaterials(activity,catalog,preferences,helpers={}){
+  const files=[],seen=new Set(),byId=new Map(catalog.map(row=>[row.id,row]));
+  const key='event:'+activity.id;
+  const terms=words([activity.title,activity.description].join(' '));
+  const stop=/^(работ|контрольн|подготов|материал|задан|тест|методич|лекци|практ|комплексн)/;
+  const topic=[...terms].filter(word=>word.length>=4&&!stop.test(word));
+  for(const item of catalog){
+   const source=byId.get(item.sourceId)||item;
+   if(seen.has(source.id)||source.deleted||source.unavailable)continue;
+   if(!(source.document?helpers.isLocal?.(source):/\/pluginfile\.php\/|\/mod\/resource\/view\.php\?/.test(source.url)))continue;
+   if(source.courseId&&activity.courseId&&source.courseId!==activity.courseId)continue;
+   const actual=helpers.disciplineOf?.(source),target=helpers.disciplineOf?.(activity);
+   if(target&&actual&&!disciplineMatch(target,actual,false).ok)continue;
+   const parent=byId.get(source.assignmentId),direct=source.assignmentId===activity.id;
+   const folder=parent?.kind==='folder'&&parent.assignmentId===activity.id;
+   if(!direct&&!folder&&(!activity.courseId||activity.courseId!==source.courseId))continue;
+   const pref=preferences?.relations?.find(row=>row.context===key&&row.materialId===source.id)?.value;
+   if(pref==='reject')continue;
+   const sameSection=activity.section&&source.section===activity.section;
+   const number=numberOf(activity.title);
+   const thematic=topic.some(t=>words(source.title).has(t))||number!==null&&numberOf(source.title)===number;
+   const lessonMatch=helpers.lessons?.some(lesson=>!lesson.cancelled&&activity.courseId===source.courseId&&target?.name&&
+    text(lesson.subject||lesson.title)===text(target.name)&&lesson.date<=helpers.date&&
+    numberOf(lesson.type||lesson.title)!==null&&numberOf(lesson.type||lesson.title)===numberOf(source.title)&&
+    contextType({type:lesson.type})===materialType(source));
+   const tier=direct?6:folder?5:pref==='confirm'?4:sameSection?3:thematic?2:lessonMatch?1:0;
+   if(!tier)continue;
+   const reason=['','Предположительно по расписанию','Предположительно по теме или номеру','Материал раздела','Подтверждённая связь с МТК','Документ из папки задания','Файл из задания СДО'][tier];
+   seen.add(source.id);files.push({id:source.id,material:source,score:tier,source:reason,reasons:[reason],
+    confidence:tier>=4?'high':tier===3?'medium':'low',local:!!helpers.isLocal?.(source)});
+  }
+  return files.sort((a,b)=>b.score-a.score||a.material.title.localeCompare(b.material.title,'ru'));
+ }
+ return {activityMaterials,MAX_SCORE,normalizeText:text,extractNumber:numberOf,materialType,disciplineMatch,relatedControls,recommendMaterials,cleanPreferences};
 });

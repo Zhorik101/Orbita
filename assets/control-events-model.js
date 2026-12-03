@@ -17,7 +17,15 @@ function cleanControlEvent(item){
  const time=date&&typeof item.time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time)?item.time:'';
  const points=key=>typeof item[key]==='number'&&Number.isFinite(item[key])&&item[key]>=0&&item[key]<=100000?item[key]:null;
  const term=Number.isInteger(item.term)&&item.term>0&&item.term<100?item.term:null;
- return {id:item.id,courseId:field('courseId',120),courseName,term,title,date,time,
+ const sourceUrl=typeof canonicalSdoLink==='function'?canonicalSdoLink(item.sourceUrl):'';
+ const source=item.source==='sdo'&&/\/mod\/(assign|quiz)\/view\.php\?id=/.test(sourceUrl)?{
+  source:'sdo',sourceUrl,moodleId:new URL(sourceUrl).searchParams.get('id'),sourceItemId:field('sourceItemId',120),sourceCourseId:field('sourceCourseId',120),
+  classification:['confirmed','suggested','rejected'].includes(item.classification)?item.classification:'suggested',
+  classificationMethod:item.classificationMethod==='user'?'user':'rules',sourceUpdated:Number.isSafeInteger(item.sourceUpdated)?item.sourceUpdated:0,
+  userEdited:item.userEdited===true,description:field('description',1000),
+  materialIds:Array.isArray(item.materialIds)?[...new Set(item.materialIds.filter(id=>typeof id==='string'&&sdoRecordId.test(id)))].slice(0,120):[]
+ }:{};
+ return {...source,id:item.id,courseId:field('courseId',120),courseName,term,title,date,time,
   type:Object.hasOwn(controlTypes,item.type)?item.type:'other',
   status:['planned','completed','review'].includes(item.status)?item.status:'planned',
   earned:points('earned'),maximum:points('maximum'),notes:field('notes',2000),taskId:field('taskId',160)};
@@ -27,8 +35,9 @@ function controlEventList(value){
  if(!Array.isArray(value))return [];
  const seen=new Set();
  return value.map(cleanControlEvent).filter(item=>{
-  if(!item||seen.has(item.id))return false;
+  if(!item||seen.has(item.id)||item.sourceUrl&&seen.has(item.sourceUrl))return false;
   seen.add(item.id);
+  if(item.sourceUrl)seen.add(item.sourceUrl);
   return true;
  });
 }

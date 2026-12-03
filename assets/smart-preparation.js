@@ -17,24 +17,35 @@
   return rows;
  }
  function calculate(context){
+  const activity=state.sdo.items.find(item=>item.id===(context.sourceItemId||context.sdoItemId)||context.sourceUrl&&item.url===context.sourceUrl||item.url&&item.url===(context.source||context.sdoUrl));
+  if(activity)return {controlEvents:[],materials:model.activityMaterials(activity,state.sdo.items,preparationState(),{disciplineOf,isLocal:item=>!!localCopy(item),date:context.date||context.dueISO,lessons:(context.date||context.dueISO)?scheduleWindow(context):[]})};
   return model.recommendMaterials(context,scheduleWindow(context),state.tasks,state.controlEvents,state.sdo.items,
    preparationState(),{disciplineOf,isLocal:item=>!!localCopy(item)});
  }
  function nearestHomeContext(){
-  const today=dateKey(new Date());
-  const isControlItem=item=>{
-   if(!['assignment','quiz'].includes(item?.kind))return false;
-   const value=model.normalizeText(item.title);
-   return ['мтк','контрольн','тест','экзамен','зачет','коллоквиум'].some(word=>value.includes(word));
-  };
+  const today=moscowParts(new Date()).date;
   const link=value=>typeof canonicalSdoLink==='function'?canonicalSdoLink(value):String(value||'');
-  const candidates=(state.sdo.items||[]).filter(isControlItem).map(item=>{
-   const task=(state.tasks||[]).find(row=>row&&link(row.sdoUrl)===link(item.url));
-   if(task?.done||task?.dueISO&&task.dueISO<today)return null;
+  const controls=(state.sdo.items||[]).filter(item=>moodleControl(item));
+  const matchKey=(title,subject)=>subject&&JSON.stringify([normalizeSdoTitle(title),normalizeSdoTitle(shortSubject(subject))]);
+  const itemKey=item=>matchKey(sdoDisplayTitle(item.title,item.kind,true),disciplineOf(item)?.name||
+   state.sdo.items.find(course=>course.kind==='course'&&course.id===item.courseId)?.title);
+  const uniqueItems=new Map(),uniqueTasks=new Map();
+  function index(map,key,row){if(key)map.set(key,map.has(key)?null:row)}
+  for(const item of controls)index(uniqueItems,itemKey(item),item);
+  for(const task of state.tasks||[])if(!task.sdoUrl)index(uniqueTasks,matchKey(task.text,task.subject),task);
+  const candidates=controls.map(item=>{
+   const url=link(item.url);
+   const task=url&&(state.tasks||[]).find(row=>row&&link(row.sdoUrl)===url);
+   const key=itemKey(item);
+   const dateTask=task||(uniqueItems.get(key)===item&&uniqueTasks.get(key));
+   const official=item.dueAt||item.closesAt;
+   const imported=state.controlEvents.find(event=>event.sourceUrl===url);
+   const date=imported?.userEdited?imported.date:official?moscowParts(new Date(official)).date:dateTask?.done?'':dateTask?.dueISO||'';
+   if(dateTask?.done||imported?.status==='completed'||date&&date<today)return null;
    const discipline=disciplineOf(item);
    return {id:'sdo-control:'+item.id,workId:task?.workId||'',taskId:task?.workId||'',
-    courseName:discipline?.name||task?.subject||'',subject:discipline?.name||task?.subject||'',
-    term:discipline?.term??null,title:item.title,date:task?.dueISO||'',time:'',notes:task?.comment||'',
+    courseName:discipline?.name||sourceControlFields(item).courseName,subject:discipline?.name||task?.subject||'',
+    term:discipline?.term??null,title:item.title,date,official,classification:moodleControl(item),time:official?moscowParts(new Date(official)).time:'',notes:task?.comment||'',
     assignmentId:item.id,sdoUrl:item.url,sdoItemId:item.id,homeKind:'control',controlSource:'sdo',
     isControlContext:true};
   }).filter(Boolean);
@@ -49,12 +60,12 @@
  window.paintSmartPreparationHome=root=>{
   const context=nearestHomeContext();
   if(!context){
-   root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Нет ближайших запланированных МТК.</p><small>Добавь контрольное мероприятие — тогда Орбита предложит материалы для подготовки.</small>';
+   root.innerHTML='<div class="section-title"><h2>Автоподготовка</h2></div><p>Нет ближайших запланированных МТК.</p><small>Обнови каталог курсов в СДО, чтобы проверить задания и тесты.</small>';
    return;
   }
   const result=calculate(context),rows=result.materials.slice(0,3);
   const date=context.date||context.dueISO||'';
-  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>Ближайшее МТК</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' предп.':'Нет материалов'}</span></div>
+  root.innerHTML=`<div class="section-title"><div><h2>Автоподготовка</h2><small>${(context.classification==='suggested'?'Возможно МТК':'МТК из СДО')+(date?(context.official?' · срок СДО':' · срок из задачи'):' · дата неизвестна')}</small></div><span class="smart-confidence ${rows[0]?.confidence||'low'}">${rows.length?rows.length+' предп.':'Нет материалов'}</span></div>
    <button type="button" class="home-preparation-context" data-home-preparation-open><b>${safe(context.title||'Контрольное мероприятие')}</b><small>${safe(context.courseName||'Дисциплина')}${date?' · '+safe(date):''}</small></button>
    <div class="home-preparation-materials">${rows.map(row=>`<button type="button" data-home-material="${safe(row.id)}"><span>${safe(row.material.title)}</span><small>${safe(row.reasons[0]||'Подходит по дисциплине')}</small></button>`).join('')||'<p>Пока нет подходящих материалов в сохранённом каталоге СДО.</p>'}</div>
    <div class="work-chips"><button type="button" data-home-preparation-all>${rows.length?'Открыть подборку':'Открыть СДО'}</button></div>`;
@@ -72,7 +83,7 @@
   };
  };
  function remember(context,id,value){
-  const prefs=preparationState(),key=context.workId?'task:'+context.workId:context.id?'event:'+context.id:context.uid?'lesson:'+context.uid:'';
+  const prefs=preparationState(),key=context.sourceItemId||context.sdoItemId?'event:'+(context.sourceItemId||context.sdoItemId):context.workId?'task:'+context.workId:context.id?'event:'+context.id:context.uid?'lesson:'+context.uid:'';
   if(!key)return;
   prefs.relations=prefs.relations.filter(row=>!(row.context===key&&row.materialId===id));
   prefs.relations.push({context:key,materialId:id,value,updated:Date.now()});
@@ -120,16 +131,34 @@
    const draft=getContext(),queue=[];
    for(const id of ids){const item=state.sdo.items.find(row=>row.id===id);if(!item)continue;const copy=localCopy(item);if(copy)fileIds.add(copy.id);else queue.push(item.id)}
    paintFiles();draft.fileIds=[...fileIds];
-   if(queue.length){draft.queue=queue;nextStudyDownload(draft)}else paint(root,getContext(),selected,attach);
+   if(queue.length){draft.queue=queue;nextStudyDownload(draft)}else refresh();
   };
-  const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>paint(root,getContext(),selected,attach),180)};
+  const refresh=()=>{clearTimeout(timer);timer=setTimeout(()=>{
+   if(!root.isConnected)return;
+   const context=getContext();
+   const matches=context.source?state.sdo.items.filter(item=>item.url===context.source):
+    state.sdo.items.filter(item=>moodleControl(item)&&context.subject&&subjectKey(disciplineOf(item)?.name||
+     state.sdo.items.find(course=>course.id===item.courseId)?.title||'')===subjectKey(context.subject)&&
+     normalizeSdoTitle(item.title)===normalizeSdoTitle(context.title||[context.kind,context.number].filter(Boolean).join(' ')));
+   root.hidden=matches.length!==1;
+   if(root.hidden){root.replaceChildren();selected.clear();return}
+   if(root.dataset.activity!==matches[0].id)selected.clear();
+   root.dataset.activity=matches[0].id;
+   paint(root,{...context,sourceItemId:matches[0].id},selected,attach);
+  },180)};
   refresh();return refresh;
  };
  window.appendSmartPreparation=(anchor,context,options={})=>{
   const root=document.createElement('section');root.className='smart-preparation';anchor.append(root);const selected=new Set();
   const attach=ids=>{
-   if(options.workId){for(const id of ids)setSdoAttachment(options.workId,id);toast('Материалы прикреплены к задаче');return}
-   toast('Создай или выбери задачу, чтобы прикрепить материалы.');
+   const activity=state.sdo.items.find(item=>item.id===(context.sourceItemId||context.sdoItemId));
+   const task=state.tasks.find(row=>!row.done&&(options.workId&&row.workId===options.workId||activity&&row.sdoUrl===activity.url));
+   if(!activity&&!task&&!context.id)return;
+   const event=state.controlEvents.find(row=>activity?row.sourceUrl===activity.url:row.id===context.id);
+   const draft={...task,controlEventId:event?.id,workId:task?.workId||'',title:task?.text||activity?.title||context.title,subject:task?.subject||context.courseName,
+    kind:task?.kind||'Подготовка к МТК',source:activity?.url||task?.sdoUrl,dueISO:task?.dueISO??context.date,
+    comment:task?.comment??context.notes??activity?.description,fileIds:[...(state.sdo.attachments[task?.workId]||[])],queue:ids};
+   nextStudyDownload(draft);
   };
   paint(root,context,selected,attach);
  };

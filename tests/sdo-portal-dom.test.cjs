@@ -47,3 +47,32 @@ assert.equal(scan('/mod/folder/view.php?id=12','<div class="foldertree">'+pdfLis
 console.log('PASS visible course links, section titles, duplicate and secret stripping in portal DOM fixture');
 
 module.exports={scan};
+const quizPath='/mod/quiz/view.php?id=204';
+const quizCourse='/course/view.php?id=113';
+const quizFixture=scan(quizPath,`<main><div id="intro">Подготовка по теме растворов
+ <a href="/pluginfile.php/100/mod_quiz/intro/0/first.pdf">Первый.pdf</a>
+ <a href="/pluginfile.php/100/mod_quiz/intro/0/second.pdf">Второй.pdf</a>
+ <a href="/mod/folder/view.php?id=132">Разборы</a></div>
+ <div data-region="activity-dates"><div>Закрывается: <time datetime="2026-12-10T00:30:00+03:00">10 декабря</time></div>
+ <div>Открывается: <time datetime="2026-12-01T10:00">1 декабря</time></div></div></main>`);
+assert.deepEqual(quizFixture.find(row=>row.dates).dates,{closesAt:'2026-12-09T21:30:00.000Z'});
+assert.equal(quizFixture.filter(row=>row.url).length,3);
+const base='https://online-edu.mirea.ru';
+module.exports.mtkPages=[
+ {links:scan('/my/courses.php',`<a href="${quizCourse}">Органическая химия</a>`)},
+ {course:base+quizCourse,links:scan(quizCourse,`<li class="section"><h3>Текущий контроль</h3>
+ <a href="${quizPath}">Контрольная работа №2</a><a href="/mod/quiz/view.php?id=205">Тест 3</a></li>`)},
+ {course:base+quizCourse,parent:base+quizPath,links:quizFixture.filter(row=>row.url),
+ description:quizFixture.find(row=>row.description).description,dates:quizFixture.find(row=>row.dates).dates}
+];
+const vm=require('node:vm');
+const model=vm.createContext({URL});
+vm.runInContext(fs.readFileSync(new URL('../assets/sdo-model.js','file://'+__filename),'utf8'),model);
+for(const [title,expected] of [
+ ['Лекция №7',''],['Практические работы №7 и №8',''],['Домашнее задание №2',''],
+ ['Контрольная работа №2','confirmed'],['Контрольная по органической химии','confirmed'],
+ ['Рубежный контроль','confirmed'],['Мероприятие текущего контроля','confirmed'],
+ ['МТК-1','confirmed'],['Тест для самопроверки',''],['Тест 3',''],['Методичка для контрольной','']
+])assert.equal(model.moodleControl({title,url:base+quizPath}),expected,title);
+assert.equal(model.moodleControl({title:'Контрольная работа №2',url:base+'/mod/resource/view.php?id=204'}),'');
+assert.equal(model.moodleControl({title:'Тест 3',section:'Текущий контроль',url:base+quizPath}),'suggested');

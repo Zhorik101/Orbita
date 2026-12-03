@@ -34,6 +34,22 @@ function sameSdoDiscipline(a,b){
  return !!a&&!!b&&a.term===b.term&&(a.id&&b.id?a.id===b.id:
   a.name.toLocaleLowerCase('ru').replaceAll('ё','е')===b.name.toLocaleLowerCase('ru').replaceAll('ё','е'));
 }
+function moodleControl(item){
+ const url=canonicalSdoLink(item?.url);
+ if(!/\/mod\/(assign|quiz)\/view\.php\?id=/.test(url))return '';
+ if(item.controlDecision==='rejected')return '';
+ if(item.controlDecision==='confirmed')return 'confirmed';
+ const title=normalizeSdoTitle(item.title), section=normalizeSdoTitle(item.section);
+ if(/самопровер|тренировоч|подготовк|методич|домашн|вебинар|лекция|материалы для/.test(title))return '';
+ if(/(?:^| )мтк(?: |\d|$)|контрольная(?: |$)|рубежный контроль|мероприятие текущего контроля/.test(title))return 'confirmed';
+ if((url.includes('/mod/quiz/')||/тест|проверочн/.test(title))&&/текущего контроля|текущий контроль|рубежный контроль|балльно рейтингов/.test(section) ||
+    /комплексная работа/.test(title))return 'suggested';
+ return '';
+}
+function controlBadge(item){
+ const level=moodleControl(item);
+ return level==='confirmed'?(item.controlDecision==='confirmed'?'МТК · отмечено вами':'МТК · найдено в СДО'):level==='suggested'?'Возможно МТК':'';
+}
 function cleanSdoProfile(value){
  if(!value||typeof value!=='object')return {items:[],attachments:{}};
  const items=[],ids=new Set(),links=new Set();
@@ -55,7 +71,10 @@ function cleanSdoProfile(value){
    description:typeof input.description==='string'?input.description.trim().slice(0,1000):'',
    section:typeof input.section==='string'?input.section.trim().slice(0,100):'',
    discipline:sdoDiscipline(input.discipline),disciplineEdited:input.disciplineEdited===true,favorite:!!input.favorite,
+   ...(['submitted','draft'].includes(input.submission)?{submission:input.submission}:{}),
    ...(input.scannedEmpty===true?{scannedEmpty:true}:{}),
+   ...(['confirmed','rejected'].includes(input.controlDecision)?{controlDecision:input.controlDecision}:{}),
+   ...Object.fromEntries(['opensAt','closesAt','dueAt'].filter(k=>typeof input[k]==='string'&&/^\d{4}-\d\d-\d\dT/.test(input[k])&&/(Z|[+-]\d\d:\d\d)$/.test(input[k])&&Number.isFinite(Date.parse(input[k]))).map(k=>[k,new Date(input[k]).toISOString()])),
    extension:sdoFilesTypes.has(input.extension)?input.extension:'',
    size:Number.isSafeInteger(input.size)&&input.size>0&&input.size<=104857600?input.size:0,
    updated:Number.isSafeInteger(input.updated)&&input.updated>=0?input.updated:0});
@@ -85,7 +104,9 @@ function cleanSdoProfile(value){
 }
 function mergeSdoProfiles(current,incoming,allowedTaskIds){
  const saved=cleanSdoProfile(current),copy=cleanSdoProfile(incoming);
- const items=[...saved.items,...copy.items];
+ const incomingByUrl=new Map(copy.items.filter(item=>item.controlDecision).map(item=>[item.url,item.controlDecision]));
+ const items=[...saved.items.map(item=>!item.controlDecision&&incomingByUrl.has(item.url)?
+  {...item,controlDecision:incomingByUrl.get(item.url)}:item),...copy.items];
  const attachments={...saved.attachments};
  const currentIds=new Map(saved.items.filter(item=>item.url).map(item=>[item.url,item.id]));
  const remap=new Map(copy.items.filter(item=>currentIds.has(item.url)).map(item=>[item.id,currentIds.get(item.url)]));
