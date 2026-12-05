@@ -22,6 +22,8 @@ import java.io.InputStream;
 import java.io.File;
 
 public class MainActivity extends Activity {
+    private static final String ACTION_SHORTCUT_SCANNER = "ru.mirea.orbita.action.SCANNER";
+    private static final String ACTION_SHORTCUT_SCHEDULE = "ru.mirea.orbita.action.SCHEDULE";
     protected WebView web;
     private String pendingCalendar;
     private ProfileBackupFiles backupFiles;
@@ -70,6 +72,7 @@ public class MainActivity extends Activity {
 
         preferences = getSharedPreferences("orbita", Context.MODE_PRIVATE);
         currentThemeJson = preferences.getString(CustomColors.PREF_THEME_TOKENS, "");
+        publishLauncherShortcuts();
         preferences.registerOnSharedPreferenceChangeListener(widgetListener);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (android.os.Build.VERSION.SDK_INT >= 28) {
@@ -159,6 +162,34 @@ public class MainActivity extends Activity {
         web.loadUrl(ORIGIN + "index.html");
     }
     protected void onEngineReady() {}
+    private void publishLauncherShortcuts() {
+        android.content.pm.ShortcutManager manager = getSystemService(android.content.pm.ShortcutManager.class);
+        if (manager == null) return;
+        Intent scanner = new Intent(this, AttendanceScannerActivity.class)
+            .setAction(Intent.ACTION_VIEW)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent schedule = new Intent(this, MainActivity.class)
+            .setAction(ACTION_SHORTCUT_SCHEDULE)
+            .putExtra("page", "pairs")
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        var scannerShortcut = new android.content.pm.ShortcutInfo.Builder(this, "attendance_scanner")
+            .setShortLabel("Сканер")
+            .setLongLabel("Сканер посещаемости")
+            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.shortcut_scanner))
+            .setIntent(scanner)
+            .setRank(0)
+            .build();
+        var scheduleShortcut = new android.content.pm.ShortcutInfo.Builder(this, "schedule")
+            .setShortLabel("Расписание")
+            .setLongLabel("Расписание занятий")
+            .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.shortcut_schedule))
+            .setIntent(schedule)
+            .setRank(1)
+            .build();
+        try {
+            manager.setDynamicShortcuts(java.util.List.of(scannerShortcut, scheduleShortcut));
+        } catch (IllegalArgumentException | IllegalStateException ignored) {}
+    }
     private void applySystemAppearance(boolean light) {
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
         getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
@@ -659,6 +690,14 @@ public class MainActivity extends Activity {
     private void dispatchAppIntent() {
         if (!pageReady || web==null) return;
         Intent intent=getIntent();
+        if (ACTION_SHORTCUT_SCANNER.equals(intent.getAction())) {
+            startActivity(new Intent(this, AttendanceScannerActivity.class)
+                .putExtra("background", 0xff171922)
+                .putExtra("theme", currentThemeJson));
+            intent.setAction(Intent.ACTION_MAIN);
+            return;
+        }
+        if (ACTION_SHORTCUT_SCHEDULE.equals(intent.getAction())) intent.setAction(Intent.ACTION_MAIN);
         Uri invite=intent.getData();
         if(invite!=null&&"orbita".equals(invite.getScheme())&&"join".equals(invite.getHost())) {
             web.evaluateJavascript("window.acceptTeamInvitation&&window.acceptTeamInvitation("+JSONObject.quote(invite.toString())+")",null);

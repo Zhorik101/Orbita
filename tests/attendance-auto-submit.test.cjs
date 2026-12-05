@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const pulse=fs.readFileSync('src/ru/mirea/orbita/PulseGradesActivity.java','utf8');
+const scanner=fs.readFileSync('src/ru/mirea/orbita/AttendanceScannerActivity.java','utf8');
+const manifest=fs.readFileSync('AndroidManifest.xml','utf8');
+assert.match(pulse,/if \(attendanceLink != null\) \{\s*submitAttendance\(cookie\);/);
+assert.doesNotMatch(pulse,/Подтверди личную отметку/);
+assert.match(scanner,/if \(scanAccepted \|\| isFinishing\(\) \|\| isDestroyed\(\)\) return;\s*scanAccepted = true;/);
+assert.match(manifest,/AttendanceScannerActivity" android:exported="true"/);
+console.log('PASS attendance scanner opens directly and submits a valid QR without confirmation');

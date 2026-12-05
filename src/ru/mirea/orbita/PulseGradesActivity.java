@@ -30,7 +30,7 @@ public final class PulseGradesActivity extends Activity {
     private LinearLayout body;
     private WebView loginWeb;
     private Uri attendanceLink;
-    private boolean accountScreen, attendanceInFlight;
+    private boolean accountScreen, attendanceInFlight, attendanceSent;
     private CustomColors.ThemePalette palette;
     private int background, foreground, accent, onAccent, panel, edge, muted;
 
@@ -68,7 +68,17 @@ public final class PulseGradesActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        showContent();
+        attendanceSent = savedInstanceState != null && savedInstanceState.getBoolean("attendanceSent");
+        if (attendanceLink != null && attendanceSent) {
+            message("Запрос на отметку уже отправлялся. Проверь журнал посещений.", "Закрыть", this::finish);
+        } else {
+            showContent();
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("attendanceSent", attendanceSent);
     }
 
     private void showContent() {
@@ -78,8 +88,7 @@ public final class PulseGradesActivity extends Activity {
             return;
         }
         if (attendanceLink != null) {
-            message("Подтверди личную отметку по отсканированному QR-коду.",
-                "Отметить посещение", () -> submitAttendance(session()));
+            submitAttendance(cookie);
         } else if (accountScreen) {
             message("Сессия МИРЭА доступна на этом устройстве.", "Готово", this::finish);
         } else {
@@ -180,6 +189,7 @@ public final class PulseGradesActivity extends Activity {
             message("Не удалось прочитать токен посещения из QR-кода.", "Закрыть", this::finish);
             return;
         }
+        attendanceSent = true;
         network.execute(() -> {
             try {
                 var approval = new MireaAcademicApi(cookie).approveAttendance(token);
